@@ -33,16 +33,44 @@ void Shape::DrawDebug(DebugRenderer *inRenderer, const RMat44 &inCenterOfMassTra
                       Color inColor, bool inUseMaterialColors, bool inDrawWireframe) const
 {
 	if (inRenderer == nullptr) return;
-	std::vector<Vec3> tris;
-	GetTrianglesForDebug(tris, inScale);
-	for (size_t i = 0; i + 2 < tris.size(); i += 3)
+
+	// §12.1 persistente Batches: nur einmal kompilieren. Neu gebaut wird nur,
+	// wenn Renderer, Skalierung oder Zeichenmodus wechseln.
+	if (mDebugBatch.GetPtr() == nullptr || mDebugBatchOwner != inRenderer
+	    || mDebugBatchScale != inScale || mDebugBatchWireframe != inDrawWireframe)
 	{
-		RVec3 a = inCenterOfMassTransform * tris[i];
-		RVec3 b = inCenterOfMassTransform * tris[i + 1];
-		RVec3 c = inCenterOfMassTransform * tris[i + 2];
-		if (inDrawWireframe) inRenderer->DrawWireTriangle(a, b, c, inColor);
-		else inRenderer->DrawTriangle(a, b, c, inColor);
+		std::vector<Vec3> tris;
+		GetTrianglesForDebug(tris, inScale);
+		std::vector<DebugVertex> vertices;
+		std::vector<uint32> indices;
+		vertices.reserve(tris.size());
+		indices.reserve(tris.size());
+		for (size_t i = 0; i + 2 < tris.size(); i += 3)
+		{
+			Vec3 n = (tris[i + 1] - tris[i]).Cross(tris[i + 2] - tris[i]).NormalizedOr(Vec3::sAxisY());
+			for (uint k = 0; k < 3; ++k)
+			{
+				DebugVertex v;
+				v.mPosition = tris[i + k];
+				v.mNormal = n;
+				v.mColor = Color::sWhite();          // Farbe kommt pro Instanz
+				indices.push_back((uint32)vertices.size());
+				vertices.push_back(v);
+			}
+		}
+		mDebugBatch = inRenderer->CreateTriangleBatch(vertices, indices);
+		mDebugBatchOwner = inRenderer;
+		mDebugBatchScale = inScale;
+		mDebugBatchWireframe = inDrawWireframe;
 	}
+	if (mDebugBatch.GetPtr() == nullptr) return;
+
+	AABox local = GetLocalBounds();
+	AABox world = AABox::sFromTwoPoints(inCenterOfMassTransform * (local.mMin * inScale),
+	                                    inCenterOfMassTransform * (local.mMax * inScale));
+	inRenderer->DrawGeometry(inCenterOfMassTransform, world, 1.0f, inColor, mDebugBatch,
+	                         ECullMode::CullBackFace, ECastShadow::On,
+	                         inDrawWireframe ? EDrawMode::Wireframe : EDrawMode::Solid);
 }
 
 // ---------------------------------------------------------------- PhysicsMaterial

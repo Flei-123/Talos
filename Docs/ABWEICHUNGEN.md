@@ -368,3 +368,32 @@ sofort, weil sie rückwirkend teuer ist und der Code nicht.
 | **Nicht abgedeckt** | **MSVC** und **ARM64** — auf dem Server nicht vorhanden. Das Skript überspringt sie nicht still, sondern meldet sie am Ende als „nicht abgedeckt". |
 | **Offener Befund** | `Samples/HashProbe` (300 Ticks, 100 Körper) liefert **gcc `54d72293376392c5`**, **clang `c4199ea3692dd4d8`** — die Simulation ist zwischen den Compilern **nicht** bit-identisch, obwohl §5.1 das anstrebt. Ausgeschlossen ist bereits: Auto-Vektorisierung (`-fno-vectorize -fno-slp-vectorize` ändert den clang-Hash nicht) und der Mathe-Kern (der Property-Test „SIMD-Pfad == skalarer Referenzpfad, bitgenau" ist in **beiden** Compilern grün, und SSE- und Skalar-Build liefern denselben Hash). Nächster Verdacht: uninitialisierte Werte irgendwo im Pipeline-Zustand — nachweisbar mit MemorySanitizer oder Valgrind, beide auf diesem Server nicht installierbar (clang-14 ohne MSan-Runtime, `apt install valgrind` scheitert an `libclang-dev`). **Bleibt für S16 offen.** |
 | **Bewertung** | Kein harter CI-Fehler: Regel Z1 (Determinismus) gilt für **dieselbe Binärdatei** — die ist über 1..16 Threads und über Seeds bit-identisch. Ein Netzwerk-Lockstep zwischen verschieden übersetzten Clients wäre damit aber **nicht** möglich; das gehört in die Release-Notes, bis der Befund geklärt ist. |
+
+---
+
+## A25 — Debug-Draw ignorierte die persistenten Batches aus §12.1 **[I, behoben]**
+
+| | |
+|---|---|
+| **Gefunden durch** | S16: die erste Aufzeichnung einer 12-Körper-Szene war **88,8 MiB für 4 Sekunden** (379 KiB/Frame, 14.163 Linien pro Frame, **0** Geometrien). |
+| **Ursache** | `Shape::DrawDebug` rief `GetTrianglesForDebug` und emittierte daraus **jeden Frame** Einzeldreiecke bzw. Wireframe-Linien. `DebugRenderer::CreateTriangleBatch`/`DrawGeometry` — der Pfad, den §12.1 ausdrücklich fordert („Ein Shape wird EINMAL kompiliert, nicht pro Frame als Linien re-emittiert") — existierte, wurde aber von niemandem benutzt. |
+| **Behoben** | `Shape` hält einen persistenten Debug-Batch (`mDebugBatch`, neu gebaut nur bei Wechsel von Renderer, Skalierung oder Zeichenmodus). Gezeichnet wird als **Instanz**: Matrix + Farbe. Der Recorder dedupliziert die Geometrie zusätzlich per Content-Hash (Regel S1). |
+| **Messung** | dieselbe Szene, 240 Frames: **88,76 MiB → 42,60 MiB** (7 Geometrien statt 0). Mit sparsamer Auswahl (ohne Trägheitsellipsoide, Convex-Radius-Kugeln und Broadphase-Baum) **5,40 MiB** = 23 KiB/Frame — Faktor **16**. |
+| **Rest** | Was jetzt dominiert, sind die Hilfsformen, die *nicht* aus einem Shape kommen: `DrawWireSphere` (Level 2 ≈ 320 Linien **pro Aufruf**) für Trägheitsellipsoid und Convex-Radius. Derselbe Batch-Trick ließe sich mit einer Einheitskugel im Renderer wiederholen. **Offen, kein Fehler** — die Aufzeichnung ist mit der schlanken Auswahl praktikabel. |
+| **Nebenwirkung** | `mutable`-Zustand im `Shape`. Der Debug-Pfad läuft seriell im Aufrufer-Thread und fasst keinen Solver-Zustand an; parallel aus mehreren Threads in **dasselbe** Shape zu zeichnen wäre nicht zulässig — steht so im Code. |
+
+---
+
+## A26 — §12.4 nennt kein Format für die Aufzeichnung **[E, entschieden]**
+
+Der EDD beschreibt den Recorder inhaltlich („Kameraposition, Geometrie-IDs
+dedupliziert per Hash, Transforms, Farben, Text") aber ohne Format. Festgelegt in
+`TlsViewer/RecordStream.h`:
+
+| | |
+|---|---|
+| **Chunks** | `Geometry, FrameBegin, Line, Triangle, Text, GeomInst, Tag, FrameEnd, Index, End` |
+| **Kopf** | Magic `TLSR`, Version, Endianness-Probe, `sizeof(Real)` — dieselbe Prüfkette wie beim Shape-Cache (§12.3) |
+| **Index** | Offset-Tabelle **am Ende**, plus Trailer. **Optional**: fehlt sie, baut die Session sie beim Laden in einem Durchlauf auf. Begründung: eine abgebrochene Aufnahme ist der Normalfall — man zeichnet auf, *weil* etwas abstürzt. Regressionstest „Abgebrochene Aufzeichnung bleibt abspielbar" schneidet den Stream auf ⅔ ab und spielt ihn vorwärts **und** rückwärts. |
+| **Etikett** | `Tag`-Chunk (BodyIndex, IslandIndex) gilt bis zum nächsten Tag und wird **pro Frame zurückgesetzt** — sonst erbt Frame N+1 still das letzte Etikett von Frame N. Dafür neu: `DebugRenderer::SetDrawTag` (virtuell, Default leer), gesetzt von `DrawBodies`/`DrawContacts`. |
+| **Nicht enthalten** | Kompression und Delta-Kodierung zwischen Frames. Bei 23 KiB/Frame und 60 fps sind das 1,4 MiB/s — für Datei und LAN ausreichend, für WAN-Streaming nicht. Vermerkt, nicht gebaut. |

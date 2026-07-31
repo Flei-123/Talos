@@ -420,6 +420,8 @@ void PhysicsSystem::DrawBodies(DebugRenderer *inRenderer, const BodyDrawSettings
 		const Body *b = mBodyManager.TryGetBody(id);
 		if (b == nullptr) continue;
 		const MotionProperties *mp = b->GetMotionProperties();
+		// S16: alles Folgende gehoert zu diesem Koerper (Filter im Viewer)
+		inRenderer->SetDrawTag(id.GetIndex(), mp != nullptr ? mp->mIslandIndex : cInvalidIndex);
 
 		// §12.1 Farbcodierung: statisch grau, schlafend blau, aktiv nach Island
 		Color col = Color::sGrey();
@@ -508,10 +510,13 @@ void PhysicsSystem::DrawCCDSweeps(DebugRenderer *inRenderer) const
 void PhysicsSystem::DrawAll(DebugRenderer *inRenderer) const
 {
 	DrawBodies(inRenderer);
+	inRenderer->ClearDrawTag();
 	DrawConstraints(inRenderer);
 	DrawContacts(inRenderer);
+	inRenderer->ClearDrawTag();
 	DrawBroadPhase(inRenderer);
 	DrawCCDSweeps(inRenderer);
+	inRenderer->ClearDrawTag();
 }
 
 void PhysicsSystem::DrawConstraints(DebugRenderer *inRenderer) const
@@ -524,6 +529,8 @@ void PhysicsSystem::DrawContacts(DebugRenderer *inRenderer, const ContactDrawSet
 	if (inRenderer == nullptr) return;
 	for (const ContactConstraint &c : mContactConstraints)
 	{
+		// S16: Kontakt gehoert zum ERSTEN beteiligten Koerper (Filter im Viewer)
+		inRenderer->SetDrawTag(c.mBody1 != nullptr ? c.mBody1->GetID().GetIndex() : cInvalidIndex, cInvalidIndex);
 		// §12.1 Reibungszustand haftend/gleitend (TALOS-spezifisch, §4)
 		Color state_col = inSettings.mDrawFrictionState
 			? (c.mSliding ? Color::sRed() : Color::sGreen()) : Color::sYellow();

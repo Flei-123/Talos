@@ -84,6 +84,28 @@ else
 	note "FUZZ ($FUZZ_SEEDS Seeds): INVARIANTE VERLETZT"
 fi
 
+# ---------------------------------------------------------------- 3b. Viewer (S16)
+step "VIEWER: Aufzeichnung + Abnahme (rueckwaerts abspielbar)"
+REC=/tmp/talos_ci_session.tlsrec
+if ./build/RecordDemo "$REC" 120 > /tmp/talos_ci_record.log 2>&1 && ./build/tlsviewer --verify "$REC" > /tmp/talos_ci_viewer.log 2>&1; then
+	tail -1 /tmp/talos_ci_record.log
+	grep -E "vorwaerts|Zufallszugriff|ABNAHME" /tmp/talos_ci_viewer.log
+	note "VIEWER: Abnahme bestanden"
+else
+	tail -5 /tmp/talos_ci_viewer.log
+	FAIL=1
+	note "VIEWER: ABNAHME FEHLGESCHLAGEN"
+fi
+# Standbild rendern — faengt Fehler, die nur beim Zeichnen auftreten.
+if ./build/tlsviewer --shot "$REC" 60 /tmp/talos_ci_frame.ppm --width 320 --height 200 --solid > /tmp/talos_ci_shot.log 2>&1; then
+	head -1 /tmp/talos_ci_shot.log
+	note "VIEWER: Standbild gerendert"
+else
+	FAIL=1
+	note "VIEWER: Standbild FEHLGESCHLAGEN"
+fi
+rm -f "$REC" /tmp/talos_ci_frame.ppm
+
 # ---------------------------------------------------------------- 4. skalarer Pfad
 build _scalar scalar g++ || true
 tests _scalar "skalarer Mathe-Pfad (TLS_MATH_FORCE_SCALAR)"

@@ -35,7 +35,8 @@ case "$MODE" in
 esac
 [ -n "$TLS_EXTRA" ] && DEFS="$DEFS $TLS_EXTRA"
 
-SRC=$(find Tls TlsC TlsTools -name '*.cpp' | sort)
+# TlsViewer/Main.cpp ist ein eigenes Programm, nicht Teil der Bibliothek.
+SRC=$(find Tls TlsC TlsTools TlsViewer -name '*.cpp' ! -name 'Main.cpp' | sort)
 TEST_SRC=$(find UnitTests -name '*.cpp' | sort)
 
 echo "TALOS build: mode=$MODE arch=$ARCH jobs=$JOBS"
@@ -79,10 +80,11 @@ for p in $PIDS; do wait "$p" || FAIL=1; done
 $CXX $COMMON $ARCH $FLAGS $OBJS -o $OUT/test_talos -pthread
 echo "-> $OUT/test_talos"
 
-# Samples + PerformanceTest
-for s in Samples/*.cpp PerformanceTest/*.cpp; do
+# Samples + PerformanceTest + Viewer
+for s in Samples/*.cpp PerformanceTest/*.cpp TlsViewer/Main.cpp; do
   [ -e "$s" ] || continue
   name=$(basename "$s" .cpp)
+  [ "$s" = "TlsViewer/Main.cpp" ] && name=tlsviewer
   LIB_OBJS=$(echo $OBJS | tr ' ' '\n' | grep -v 'UnitTests_' | tr '\n' ' ')
   $CXX $COMMON $ARCH $FLAGS $DEFS "$s" $LIB_OBJS -o "$OUT/$name" -pthread
   echo "-> $OUT/$name"

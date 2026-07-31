@@ -9,6 +9,7 @@
 #include "../CollisionTypes.h"
 #include "../Collectors.h"
 #include "../PhysicsMaterial.h"
+#include "../../Renderer/DebugRenderer.h"   // §12.1: TriangleBatchRef fuer den persistenten Debug-Batch
 
 namespace Tls {
 
@@ -117,6 +118,17 @@ protected:
 	EShapeSubType mShapeSubType;
 	uint64        mUserData = 0;
 	Color         mDebugColor = Color::sWhite();
+
+	// §12.1: persistenter Debug-Batch. Ein Shape wird EINMAL zu Dreiecken
+	// kompiliert und danach nur noch mit einer Matrix instanziiert. Vorher
+	// emittierte DrawDebug jeden Frame Einzeldreiecke bzw. Wireframe-Linien —
+	// eine 12-Koerper-Szene ergab 14.163 Linien und 379 KiB pro Frame in der
+	// Aufzeichnung (A25). mutable, weil DrawDebug const ist; der Debug-Pfad
+	// laeuft seriell im Aufrufer-Thread (kein Solver-Zustand).
+	mutable TriangleBatchRef mDebugBatch;
+	mutable const DebugRenderer *mDebugBatchOwner = nullptr;
+	mutable Vec3  mDebugBatchScale = Vec3::sZero();
+	mutable bool  mDebugBatchWireframe = false;
 };
 
 // ---------------------------------------------------------------- ShapeSettings §9.4

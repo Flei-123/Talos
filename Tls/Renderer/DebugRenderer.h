@@ -61,6 +61,13 @@ class DebugRenderer
 public:
 	virtual ~DebugRenderer() = default;
 
+	// §12.4/S16: Herkunfts-Etikett fuer alles, was danach gezeichnet wird.
+	// Der Recorder schreibt es in den Stream; der Viewer filtert damit nach
+	// BodyID/Island ("Shape-Isolation"). Ein Renderer, der das nicht braucht,
+	// ignoriert es — deshalb keine rein virtuelle Methode.
+	virtual void SetDrawTag(uint32 inBodyIndex, uint32 inIslandIndex) { (void)inBodyIndex; (void)inIslandIndex; }
+	void ClearDrawTag() { SetDrawTag(cInvalidIndex, cInvalidIndex); }
+
 	virtual void DrawLine(const RVec3 &inFrom, const RVec3 &inTo, Color inColor) = 0;
 	virtual void DrawTriangle(const RVec3 &inV1, const RVec3 &inV2, const RVec3 &inV3, Color inColor, ECastShadow inCastShadow = ECastShadow::Off) = 0;
 	virtual void DrawText3D(const RVec3 &inPosition, const std::string &inString, Color inColor = Color::sWhite(), float inHeight = 0.5f) = 0;
