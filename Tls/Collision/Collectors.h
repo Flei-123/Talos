@@ -2,6 +2,8 @@
 // Regel Q2: Ergebnisse deterministisch sortiert (nach BodyID, dann SubShapeID).
 #pragma once
 #include "CollisionTypes.h"
+#include <algorithm>
+#include <vector>
 
 namespace Tls {
 
@@ -82,6 +84,25 @@ public:
 	bool HadHit() const { return !mHits.empty(); }
 	// Regel Q2 — stabile, wertbasierte Sortierung
 	void Sort() { std::stable_sort(mHits.begin(), mHits.end(), [](const ResultType &a, const ResultType &b) { return a < b; }); }
+	std::vector<ResultType> mHits;
+};
+
+// §11.4 Sorted: haelt die Treffer JEDERZEIT sortiert (Regel Q2), ohne dass der
+// Aufrufer daran denken muss. Einfuegen ist O(log n) Suche + O(n) Verschieben —
+// fuer Query-Ergebnismengen die richtige Groessenordnung.
+template <typename ResultType>
+class SortedCollisionCollector final : public CollisionCollector<ResultType>
+{
+public:
+	void AddHit(const ResultType &inResult) override
+	{
+		auto it = std::lower_bound(mHits.begin(), mHits.end(), inResult,
+			[](const ResultType &a, const ResultType &b) { return a < b; });
+		mHits.insert(it, inResult);
+	}
+	void Reset() override { CollisionCollector<ResultType>::Reset(); mHits.clear(); }
+	bool HadHit() const { return !mHits.empty(); }
+	const ResultType &GetClosest() const { return mHits.front(); }
 	std::vector<ResultType> mHits;
 };
 

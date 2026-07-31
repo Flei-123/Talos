@@ -445,6 +445,7 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 		// 1. Broadphase-Update (Regel D1: single-threaded, feste Reihenfolge)
 		mBroadPhase.UpdateStaticTree();
 		mBroadPhase.UpdateDynamicTree(step_dt);
+		mBroadPhaseValid = true;
 
 		// 2. Narrowphase
 		FindCollisions(step_dt, inJobSystem);
@@ -531,6 +532,20 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 		}
 		if (mContactConstraints.size() > mSettings.mMaxContactConstraints) mUpdateErrors |= EPhysicsUpdateError_ContactConstraintsFull;
 
+		// §3.4: Lage VOR der Integration merken — der Linear Cast braucht die Strecke.
+		mCCDBodies.clear(); mCCDPrevPositions.clear(); mCCDPrevRotations.clear();
+		if (mSettings.mUseSpeculativeContacts || true)
+			for (BodyID id : mBodyManager.GetActiveBodies())
+			{
+				Body *b = mBodyManager.TryGetBody(id);
+				if (b == nullptr || !b->IsDynamic()) continue;
+				const MotionProperties *mp = b->GetMotionProperties();
+				if (mp == nullptr || mp->mMotionQuality != EMotionQuality::LinearCast) continue;
+				mCCDBodies.push_back(id);
+				mCCDPrevPositions.push_back(b->mPosition);
+				mCCDPrevRotations.push_back(b->mRotation);
+			}
+
 		// 3. Islands
 		BuildIslands();
 		// 4. Graph-Coloring
@@ -557,6 +572,7 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 				SolveVelocitySubstep(h, false, inJobSystem);           // e  Relax, Energie zurueckholen
 		}
 		SolvePositions(inJobSystem);   // NGS-Positionskorrektur (ohne Energieeintrag)
+		DoLinearCastCCD(step_dt);      // §3.4 opt-in CCD gegen Tunneling
 		ApplyRestitution();     // 6
 		StoreImpulses();        // 7
 		UpdateFrictionState();  // §4.3

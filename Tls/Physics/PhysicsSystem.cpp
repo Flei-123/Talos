@@ -34,23 +34,38 @@ void PhysicsSystem::AddBody(Body *inBody, bool inActivate)
 	if (inBody->GetBroadPhaseLayer() == BroadPhaseLayers::STATIC) mBroadPhase.MarkStaticDirty();
 	if (!inActivate && inBody->GetMotionProperties() != nullptr) mBodyManager.DeactivateBody(inBody);
 }
+void PhysicsSystem::OptimizeBroadPhase()
+{
+	mBroadPhase.UpdateStaticTree();
+	mBroadPhase.UpdateDynamicTree(0.0f);
+	mBroadPhaseValid = true;
+}
+void PhysicsSystem::EnsureBroadPhase() const
+{
+	if (mBroadPhaseValid) return;
+	const_cast<PhysicsSystem *>(this)->OptimizeBroadPhase();
+}
+
 BodyID PhysicsSystem::CreateAndAddBody(const BodyCreationSettings &inSettings, bool inActivate)
 {
 	Body *b = CreateBody(inSettings);
 	if (b == nullptr) return BodyID();
 	AddBody(b, inActivate);
+	mBroadPhaseValid = false;
 	return b->GetID();
 }
 void PhysicsSystem::RemoveBody(const BodyID &inID)
 {
 	Body *b = mBodyManager.TryGetBody(inID);
 	if (b != nullptr && b->GetBroadPhaseLayer() == BroadPhaseLayers::STATIC) mBroadPhase.MarkStaticDirty();
+	mBroadPhaseValid = false;
 	mBodyManager.RemoveBody(inID);
 }
 void PhysicsSystem::DestroyBody(const BodyID &inID)
 {
 	Body *b = mBodyManager.TryGetBody(inID);
 	if (b != nullptr && b->GetBroadPhaseLayer() == BroadPhaseLayers::STATIC) mBroadPhase.MarkStaticDirty();
+	mBroadPhaseValid = false;
 	mBodyManager.DestroyBody(inID);
 }
 void PhysicsSystem::ActivateBody(const BodyID &inID)

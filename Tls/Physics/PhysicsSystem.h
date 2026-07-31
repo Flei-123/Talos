@@ -211,8 +211,34 @@ public:
 	void CastShape(const Shape *inShape, const Vec3 &inScale, const RMat44 &inTransform, const Vec3 &inDirection,
 	               const ShapeCastSettings &inSettings, CollisionCollector<ShapeCastResult> &ioCollector,
 	               const BroadPhaseLayerFilter &inBPFilter, const ObjectLayerFilter &inLayerFilter, const BodyFilter &inBodyFilter) const;
+	// §11.4 direkt, ohne Welt
+	static void CollideShapeVsShape(const Shape *inShape1, const RMat44 &inTransform1, const Vec3 &inScale1,
+	                                const Shape *inShape2, const RMat44 &inTransform2, const Vec3 &inScale2,
+	                                const CollideShapeSettings &inSettings, CollisionCollector<CollideShapeResult> &ioCollector);
+	// §3.1/§11.4: Broadphase-Baeume neu bauen. Queries rufen das bei Bedarf selbst
+	// auf — ohne das lieferte JEDE Query vor dem ersten Update() null Treffer.
+	void OptimizeBroadPhase();
+
+	// §11.4 GetTriangles: Iteration ueber die Geometrie (Navmesh-Bau, Debug)
+	void GetTriangles(const AABox &inBox, std::vector<Vec3> &outTriangles,
+	                  const BroadPhaseLayerFilter &inBPFilter = BroadPhaseLayerFilter(),
+	                  const ObjectLayerFilter &inLayerFilter = ObjectLayerFilter()) const;
+
+	// §3.4 Linear Cast (opt-in CCD). Statistik des letzten Updates.
+	uint GetNumCCDCasts() const { return mNumCCDCasts; }
+	uint GetNumCCDHits() const { return mNumCCDHits; }
 
 private:
+	// §3.4: Bodies mit EMotionQuality::LinearCast gegen Tunneling absichern.
+	void DoLinearCastCCD(float inDeltaTime);
+	std::vector<BodyID> mCCDBodies;
+	std::vector<RVec3>  mCCDPrevPositions;
+	std::vector<Quat>   mCCDPrevRotations;
+	uint mNumCCDCasts = 0, mNumCCDHits = 0;
+	// Lazy-Rebuild der Broadphase fuer Queries vor dem ersten Update
+	mutable bool mBroadPhaseValid = false;
+	void EnsureBroadPhase() const;
+
 	// Solver-Pipeline (§2.3)
 	void FindCollisions(float inDeltaTime, JobSystem *inJobSystem);
 	void BuildIslands();
