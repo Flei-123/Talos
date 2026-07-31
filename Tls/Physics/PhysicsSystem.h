@@ -5,6 +5,7 @@
 #include "IslandBuilder.h"
 #include "../Collision/ContactManifold.h"
 #include "Constraints/Constraint.h"
+#include "../Renderer/DebugRenderer.h"
 #include <atomic>
 #include <functional>
 #include "../Core/JobSystem.h"
@@ -197,10 +198,14 @@ public:
 	const std::vector<uint32> &GetColorSizes() const { return mColorSizes; }
 
 	// --- Debug §12.1
-	void DrawBodies(DebugRenderer *inRenderer, bool inDrawWireframe = true) const;
+	void DrawBodies(DebugRenderer *inRenderer, const BodyDrawSettings &inSettings = BodyDrawSettings()) const;
 	void DrawConstraints(DebugRenderer *inRenderer) const;
-	void DrawContacts(DebugRenderer *inRenderer) const;
+	void DrawContacts(DebugRenderer *inRenderer, const ContactDrawSettings &inSettings = ContactDrawSettings()) const;
 	void DrawBroadPhase(DebugRenderer *inRenderer) const;
+	// §12.1 CCD-Sweeps als Kapselspur (Strecke des letzten Ticks)
+	void DrawCCDSweeps(DebugRenderer *inRenderer) const;
+	// Alles auf einmal
+	void DrawAll(DebugRenderer *inRenderer) const;
 
 	// --- Queries §11.4 (in PhysicsQueries.cpp)
 	void CastRay(const RayCast &inRay, const RayCastSettings &inSettings, CollisionCollector<RayCastResult> &ioCollector,

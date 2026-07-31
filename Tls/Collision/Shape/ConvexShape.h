@@ -57,6 +57,7 @@ public:
 	// Support des GESCHRUMPFTEN Shapes (ohne Convex Radius), lokale Koordinaten, ohne Skalierung
 	virtual Vec3  GetSupportUnscaled(const Vec3 &inDirection) const = 0;
 	virtual float GetConvexRadius() const { return 0.0f; }
+	float GetConvexRadiusForDebug() const override { return GetConvexRadius(); }
 
 	// Support inkl. Skalierung und Convex Radius
 	Vec3 GetSupport(const Vec3 &inDirection, const Vec3 &inScale, bool inIncludeConvexRadius = true) const

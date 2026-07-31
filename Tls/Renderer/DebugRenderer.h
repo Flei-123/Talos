@@ -13,6 +13,49 @@ enum class ECullMode : uint8 { CullBackFace, CullFrontFace, Off };
 enum class ECastShadow : uint8 { On, Off };
 enum class EDrawMode : uint8 { Solid, Wireframe };
 
+// §12.1: persistente Mesh-Batches. Ein Shape wird EINMAL kompiliert, nicht pro
+// Frame als Linien re-emittiert — sonst ist der Debug-Modus langsamer als die
+// Simulation und wird abgeschaltet, womit er wertlos ist.
+class TriangleBatch : public RefTarget
+{
+public:
+	virtual ~TriangleBatch() = default;
+};
+using TriangleBatchRef = Ref<TriangleBatch>;
+
+struct DebugVertex
+{
+	Vec3  mPosition;
+	Vec3  mNormal;
+	Color mColor = Color::sWhite();
+};
+
+// §12.1: Was gezeichnet wird — jeder Punkt der Liste einzeln schaltbar.
+struct BodyDrawSettings
+{
+	bool mDrawShape = true;
+	bool mDrawShapeWireframe = true;
+	bool mDrawConvexRadius = true;        // geschrumpfter Kern + Radius-Huelle
+	bool mDrawBoundingBox = true;         // eingefaerbt nach Broadphase-Layer
+	bool mDrawCenterOfMass = true;        // COM vs. Shape-Origin
+	bool mDrawInertiaEllipsoid = true;    // Traegheitstensor
+	bool mDrawVelocity = true;            // linear + angular am COM
+	bool mDrawSleepState = true;          // grau/blau
+	bool mDrawIslandColor = true;         // Island-Zugehoerigkeit farbcodiert
+	bool mDrawActiveEdges = true;         // Ghost-Collision-Diagnose bei Meshes
+};
+
+struct ContactDrawSettings
+{
+	bool  mDrawContactPoints = true;
+	bool  mDrawContactNormals = true;
+	bool  mDrawPenetrationDepth = true;
+	bool  mDrawImpulses = true;           // Normal- UND Reibungsimpuls
+	bool  mDrawManifoldInfo = true;       // Manifold-ID + Alter (Warm-Start-Verlust)
+	bool  mDrawFrictionState = true;      // haftend/gleitend (TALOS-spezifisch, §4)
+	float mImpulseScale = 0.01f;
+};
+
 class DebugRenderer
 {
 public:
@@ -21,6 +64,16 @@ public:
 	virtual void DrawLine(const RVec3 &inFrom, const RVec3 &inTo, Color inColor) = 0;
 	virtual void DrawTriangle(const RVec3 &inV1, const RVec3 &inV2, const RVec3 &inV3, Color inColor, ECastShadow inCastShadow = ECastShadow::Off) = 0;
 	virtual void DrawText3D(const RVec3 &inPosition, const std::string &inString, Color inColor = Color::sWhite(), float inHeight = 0.5f) = 0;
+
+	// §12.1 persistente Batches. Die Default-Implementierung faellt auf
+	// Einzeldreiecke zurueck, damit ein minimaler Renderer nichts implementieren muss.
+	virtual TriangleBatchRef CreateTriangleBatch(const std::vector<DebugVertex> &inVertices,
+	                                             const std::vector<uint32> &inIndices);
+	virtual void DrawGeometry(const RMat44 &inModelMatrix, const AABox &inWorldSpaceBounds, float inLODScaleSq,
+	                          Color inModelColor, const TriangleBatchRef &inGeometry,
+	                          ECullMode inCullMode = ECullMode::CullBackFace,
+	                          ECastShadow inCastShadow = ECastShadow::On,
+	                          EDrawMode inDrawMode = EDrawMode::Solid);
 
 	// Hilfsformen (default aus Linien/Dreiecken gebaut)
 	void DrawWireBox(const AABox &inBox, Color inColor);
@@ -38,6 +91,19 @@ public:
 	void DrawWireUnitSphere(const RMat44 &inMatrix, Color inColor, uint inLevel = 2);
 	void DrawSwingConeLimits(const RMat44 &inMatrix, float inSwingYHalfAngle, float inSwingZHalfAngle, float inEdgeLength, Color inColor);
 	void DrawPie(const RVec3 &inCenter, float inRadius, const Vec3 &inNormal, const Vec3 &inAxis, float inMinAngle, float inMaxAngle, Color inColor);
+	// §12.1 CCD-Sweep als Kapselspur
+	void DrawSweptSphere(const RVec3 &inFrom, const RVec3 &inTo, float inRadius, Color inColor);
+	// §12.1 Traegheitstensor als Ellipsoid
+	void DrawInertiaEllipsoid(const RMat44 &inTransform, const Vec3 &inHalfAxes, Color inColor);
+
+protected:
+	// Rueckfall-Batch: haelt die Dreiecke und zeichnet sie einzeln.
+	class FallbackBatch final : public TriangleBatch
+	{
+	public:
+		std::vector<DebugVertex> mVertices;
+		std::vector<uint32>      mIndices;
+	};
 };
 
 } // namespace Tls

@@ -284,4 +284,20 @@ ShapeStats MeshShape::GetStats() const
 	return s;
 }
 
+// §12.1/§14.3: aktive Kanten sichtbar machen — die haeufigste Ursache fuer
+// Ghost-Collisions ist eine faelschlich als aktiv markierte Innenkante.
+void MeshShape::GetActiveEdgesForDebug(std::vector<Vec3> &outLines, const Vec3 &inScale) const
+{
+	outLines.clear();
+	for (size_t t = 0; t < mTriangles.size(); ++t)
+	{
+		uint8 flags = t < mActiveEdges.size() ? mActiveEdges[t] : 0;
+		Vec3 v[3] = { mVertices[mTriangles[t].mIdx[0]] * inScale,
+		              mVertices[mTriangles[t].mIdx[1]] * inScale,
+		              mVertices[mTriangles[t].mIdx[2]] * inScale };
+		for (uint e = 0; e < 3; ++e)
+			if (flags & (1u << e)) { outLines.push_back(v[e]); outLines.push_back(v[(e + 1) % 3]); }
+	}
+}
+
 } // namespace Tls

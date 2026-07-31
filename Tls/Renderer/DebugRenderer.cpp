@@ -174,4 +174,65 @@ void DebugRenderer::DrawPie(const RVec3 &inCenter, float inRadius, const Vec3 &i
 	DrawLine(inCenter, inCenter + (axis * c1 + perp * s1) * inRadius, inColor);
 }
 
+// ---------------------------------------------------------------- §12.1 persistente Batches
+TriangleBatchRef DebugRenderer::CreateTriangleBatch(const std::vector<DebugVertex> &inVertices,
+                                                    const std::vector<uint32> &inIndices)
+{
+	FallbackBatch *b = new FallbackBatch();
+	b->mVertices = inVertices;
+	b->mIndices = inIndices;
+	return TriangleBatchRef(b);
+}
+
+void DebugRenderer::DrawGeometry(const RMat44 &inModelMatrix, const AABox &, float, Color inModelColor,
+                                 const TriangleBatchRef &inGeometry, ECullMode, ECastShadow inCastShadow, EDrawMode inDrawMode)
+{
+	const FallbackBatch *b = static_cast<const FallbackBatch *>(inGeometry.GetPtr());
+	if (b == nullptr) return;
+	for (size_t i = 0; i + 2 < b->mIndices.size(); i += 3)
+	{
+		RVec3 v0 = inModelMatrix * ToRVec3(b->mVertices[b->mIndices[i + 0]].mPosition);
+		RVec3 v1 = inModelMatrix * ToRVec3(b->mVertices[b->mIndices[i + 1]].mPosition);
+		RVec3 v2 = inModelMatrix * ToRVec3(b->mVertices[b->mIndices[i + 2]].mPosition);
+		if (inDrawMode == EDrawMode::Wireframe) DrawWireTriangle(v0, v1, v2, inModelColor);
+		else DrawTriangle(v0, v1, v2, inModelColor, inCastShadow);
+	}
+}
+
+// §12.1 CCD-Sweep als Kapselspur
+void DebugRenderer::DrawSweptSphere(const RVec3 &inFrom, const RVec3 &inTo, float inRadius, Color inColor)
+{
+	DrawWireSphere(inFrom, inRadius, inColor, 1);
+	DrawWireSphere(inTo, inRadius, inColor, 1);
+	Vec3 d = ToVec3(inTo) - ToVec3(inFrom);
+	if (d.LengthSq() > 1.0e-12f)
+	{
+		Vec3 t1, t2;
+		d.Normalized().GetNormalizedPerpendiculars(t1, t2);
+		for (const Vec3 &t : { t1, t2, t1 * -1.0f, t2 * -1.0f })
+			DrawLine(inFrom + RVec3(t * inRadius), inTo + RVec3(t * inRadius), inColor);
+	}
+}
+
+// §12.1 Traegheitstensor als Ellipsoid — zeigt falsche Massenverteilung sofort
+void DebugRenderer::DrawInertiaEllipsoid(const RMat44 &inTransform, const Vec3 &inHalfAxes, Color inColor)
+{
+	const uint segs = 24;
+	for (uint axis = 0; axis < 3; ++axis)
+	{
+		Vec3 u = axis == 0 ? Vec3::sAxisX() : (axis == 1 ? Vec3::sAxisY() : Vec3::sAxisZ());
+		Vec3 v = axis == 0 ? Vec3::sAxisY() : (axis == 1 ? Vec3::sAxisZ() : Vec3::sAxisX());
+		RVec3 prev;
+		for (uint i = 0; i <= segs; ++i)
+		{
+			float a = 2.0f * cPi * (float)i / (float)segs;
+			float sn, cs; SinCos(a, sn, cs);
+			Vec3 p = u * (cs * inHalfAxes.Dot(u)) + v * (sn * inHalfAxes.Dot(v));
+			RVec3 w = inTransform * ToRVec3(p);
+			if (i > 0) DrawLine(prev, w, inColor);
+			prev = w;
+		}
+	}
+}
+
 } // namespace Tls

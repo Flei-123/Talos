@@ -42,6 +42,7 @@ public:
 	void  CastRay(const RayCast &inRay, const RayCastSettings &inSettings, const SubShapeIDCreator &inCreator, CollisionCollector<RayCastResult> &ioCollector) const override;
 	void  CollidePoint(const Vec3 &, const SubShapeIDCreator &, CollisionCollector<CollidePointResult> &) const override {}
 	void  GetTrianglesForDebug(std::vector<Vec3> &outTriangles, const Vec3 &inScale) const override;
+	void  GetActiveEdgesForDebug(std::vector<Vec3> &outLines, const Vec3 &inScale) const override;
 	void  SaveBinaryState(StreamOut &inStream) const override;
 	uint64 GetContentHash() const override;
 	ShapeStats GetStats() const override;

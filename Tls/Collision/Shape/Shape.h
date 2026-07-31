@@ -68,6 +68,10 @@ public:
 	virtual MassProperties GetMassProperties() const = 0;
 	virtual float  GetVolume() const = 0;
 	virtual uint   GetSubShapeIDBitsRecursive() const { return 0; }
+	// §12.1: Convex Radius separat zeichnen (geschrumpfter Kern + Huelle)
+	virtual float  GetConvexRadiusForDebug() const { return 0.0f; }
+	// §12.1: aktive Kanten (Ghost-Collision-Diagnose). Liefert Linienpaare.
+	virtual void   GetActiveEdgesForDebug(std::vector<Vec3> &outLines, const Vec3 &inScale) const { outLines.clear(); }
 
 	// --- Material und Oberflaeche
 	virtual const PhysicsMaterial *GetMaterial(const SubShapeID &inSubShapeID) const { return PhysicsMaterial::sDefault(); }

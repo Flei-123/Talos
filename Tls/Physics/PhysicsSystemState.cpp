@@ -4,6 +4,7 @@
 #include "../Collision/CollisionDispatch.h"
 #include "../Renderer/DebugRenderer.h"
 #include <algorithm>
+#include <cstdio>
 
 namespace Tls {
 
@@ -408,39 +409,157 @@ void PhysicsSystem::CollideShapeVsShape(const Shape *inShape1, const RMat44 &inT
 }
 
 // ---------------------------------------------------------------- Debug §12.1
-void PhysicsSystem::DrawBodies(DebugRenderer *inRenderer, bool inDrawWireframe) const
+void PhysicsSystem::DrawBodies(DebugRenderer *inRenderer, const BodyDrawSettings &inSettings) const
 {
 	if (inRenderer == nullptr) return;
 	std::vector<BodyID> ids;
 	mBodyManager.GetBodyIDs(ids);
+	std::vector<Vec3> lines;
 	for (BodyID id : ids)
 	{
 		const Body *b = mBodyManager.TryGetBody(id);
 		if (b == nullptr) continue;
-		// Farbcodierung: aktiv/schlafend/statisch (§12.1)
-		Color col = b->IsStatic() ? Color::sGrey() : (b->IsActive() ? Color::sGreen() : Color::sBlue());
-		b->GetShape()->DrawDebug(inRenderer, b->GetWorldTransform(), b->GetScale(), col, false, inDrawWireframe);
-		inRenderer->DrawMarker(b->GetPosition(), Color::sRed(), 0.05f);       // Massenschwerpunkt
-		inRenderer->DrawWireBox(b->GetWorldSpaceBounds(), Color(64, 64, 64, 255));
+		const MotionProperties *mp = b->GetMotionProperties();
+
+		// §12.1 Farbcodierung: statisch grau, schlafend blau, aktiv nach Island
+		Color col = Color::sGrey();
+		if (!b->IsStatic())
+		{
+			if (inSettings.mDrawSleepState && !b->IsActive()) col = Color::sBlue();
+			else if (inSettings.mDrawIslandColor && mp != nullptr && mp->mIslandIndex != cInvalidIndex)
+				col = Color::sGetDistinctColor(mp->mIslandIndex);
+			else col = Color::sGreen();
+		}
+		if (inSettings.mDrawShape)
+			b->GetShape()->DrawDebug(inRenderer, b->GetWorldTransform(), b->GetScale(), col, false, inSettings.mDrawShapeWireframe);
+
+		// §12.1 Convex Radius separat: geschrumpfter Kern + Radius-Huelle
+		if (inSettings.mDrawConvexRadius)
+		{
+			float cr = b->GetShape()->GetConvexRadiusForDebug();
+			if (cr > 0.0f)
+				inRenderer->DrawWireSphere(b->GetPosition(), cr, Color::sMagenta(), 1);
+		}
+
+		// §12.1 AABB, eingefaerbt nach Broadphase-Layer
+		if (inSettings.mDrawBoundingBox)
+		{
+			Color bp_col = b->GetBroadPhaseLayer() == BroadPhaseLayers::STATIC
+				? Color(80, 80, 160, 255) : Color(160, 160, 80, 255);
+			inRenderer->DrawWireBox(b->GetWorldSpaceBounds(), bp_col);
+		}
+
+		// §12.1 COM vs. Shape-Origin
+		if (inSettings.mDrawCenterOfMass)
+		{
+			inRenderer->DrawMarker(b->GetPosition(), Color::sRed(), 0.05f);
+			RVec3 origin = b->GetShapeOrigin();
+			inRenderer->DrawMarker(origin, Color::sYellow(), 0.03f);
+			inRenderer->DrawLine(origin, b->GetPosition(), Color::sOrange());
+		}
+
+		if (mp != nullptr && b->IsDynamic())
+		{
+			// §12.1 Traegheitstensor als Ellipsoid
+			if (inSettings.mDrawInertiaEllipsoid)
+			{
+				Vec3 inv = mp->mInvInertiaDiagonal;
+				Vec3 half(inv.x > 0.0f ? Sqrt(1.0f / inv.x) : 0.0f,
+				          inv.y > 0.0f ? Sqrt(1.0f / inv.y) : 0.0f,
+				          inv.z > 0.0f ? Sqrt(1.0f / inv.z) : 0.0f);
+				float m = mp->mInvMass > 0.0f ? 1.0f / mp->mInvMass : 1.0f;
+				float sc = 1.0f / Sqrt(Max(m, 1.0e-6f));
+				inRenderer->DrawInertiaEllipsoid(RMat44::sRotationTranslation(b->GetRotation() * mp->mInertiaRotation, b->GetPosition()),
+				                                 half * sc, Color::sCyan());
+			}
+			// §12.1 Geschwindigkeit linear + angular am COM
+			if (inSettings.mDrawVelocity)
+			{
+				Vec3 v = mp->mLinearVelocity, w = mp->mAngularVelocity;
+				if (v.LengthSq() > 1.0e-8f) inRenderer->DrawArrow(b->GetPosition(), b->GetPosition() + RVec3(v * 0.1f), Color::sGreen(), 0.02f);
+				if (w.LengthSq() > 1.0e-8f) inRenderer->DrawArrow(b->GetPosition(), b->GetPosition() + RVec3(w * 0.1f), Color::sPurple(), 0.02f);
+			}
+		}
+
+		// §12.1 aktive Kanten bei Meshes
+		if (inSettings.mDrawActiveEdges)
+		{
+			b->GetShape()->GetActiveEdgesForDebug(lines, b->GetScale());
+			RMat44 t = b->GetWorldTransform();
+			for (size_t k = 0; k + 1 < lines.size(); k += 2)
+				inRenderer->DrawLine(t * ToRVec3(lines[k]), t * ToRVec3(lines[k + 1]), Color::sOrange());
+		}
 	}
 }
+
+// §12.1 CCD-Sweeps als Kapselspur
+void PhysicsSystem::DrawCCDSweeps(DebugRenderer *inRenderer) const
+{
+	if (inRenderer == nullptr) return;
+	for (size_t i = 0; i < mCCDBodies.size(); ++i)
+	{
+		const Body *b = mBodyManager.TryGetBody(mCCDBodies[i]);
+		if (b == nullptr) continue;
+		float r = b->GetShape()->GetInnerRadius() * b->GetScale().ReduceMax();
+		inRenderer->DrawSweptSphere(mCCDPrevPositions[i], b->GetPosition(), Max(r, 0.01f), Color::sMagenta());
+	}
+}
+
+void PhysicsSystem::DrawAll(DebugRenderer *inRenderer) const
+{
+	DrawBodies(inRenderer);
+	DrawConstraints(inRenderer);
+	DrawContacts(inRenderer);
+	DrawBroadPhase(inRenderer);
+	DrawCCDSweeps(inRenderer);
+}
+
 void PhysicsSystem::DrawConstraints(DebugRenderer *inRenderer) const
 {
 	if (inRenderer == nullptr) return;
 	for (const Ref<Constraint> &c : mConstraints) { c->DrawConstraint(inRenderer); c->DrawConstraintLimits(inRenderer); }
 }
-void PhysicsSystem::DrawContacts(DebugRenderer *inRenderer) const
+void PhysicsSystem::DrawContacts(DebugRenderer *inRenderer, const ContactDrawSettings &inSettings) const
 {
 	if (inRenderer == nullptr) return;
 	for (const ContactConstraint &c : mContactConstraints)
+	{
+		// §12.1 Reibungszustand haftend/gleitend (TALOS-spezifisch, §4)
+		Color state_col = inSettings.mDrawFrictionState
+			? (c.mSliding ? Color::sRed() : Color::sGreen()) : Color::sYellow();
 		for (uint i = 0; i < c.mNumPoints; ++i)
 		{
-			Vec3 p = ToVec3(c.mBody1->GetPosition()) + c.mBody1->GetRotation() * c.mPoints[i].mLocalAnchor1;
-			inRenderer->DrawMarker(ToRVec3(p), Color::sYellow(), 0.02f);
-			// Kontakte mit Impulsen (§12.1)
-			inRenderer->DrawArrow(ToRVec3(p), ToRVec3(p + c.mNormal * (0.1f + c.mPoints[i].mNormalImpulse * 0.01f)), Color::sOrange(), 0.02f);
+			const ContactConstraint::Point &cp = c.mPoints[i];
+			Vec3 p = ToVec3(c.mBody1->GetPosition()) + c.mBody1->GetRotation() * cp.mLocalAnchor1;
+			if (inSettings.mDrawContactPoints) inRenderer->DrawMarker(ToRVec3(p), state_col, 0.02f);
+			// §12.1 Normale
+			if (inSettings.mDrawContactNormals)
+				inRenderer->DrawArrow(ToRVec3(p), ToRVec3(p + c.mNormal * 0.15f), Color::sWhite(), 0.015f);
+			// §12.1 Penetrationstiefe
+			if (inSettings.mDrawPenetrationDepth && cp.mSeparation < 0.0f)
+				inRenderer->DrawLine(ToRVec3(p), ToRVec3(p + c.mNormal * cp.mSeparation), Color::sRed());
+			// §12.1 akkumulierte Normal- UND Reibungsimpulse als Laenge
+			if (inSettings.mDrawImpulses)
+			{
+				inRenderer->DrawArrow(ToRVec3(p), ToRVec3(p + c.mNormal * (cp.mNormalImpulse * inSettings.mImpulseScale)),
+				                      Color::sOrange(), 0.02f);
+				Vec3 ft = c.mTangent1 * cp.mTangentImpulse1 + c.mTangent2 * cp.mTangentImpulse2;
+				if (ft.LengthSq() > 1.0e-12f)
+					inRenderer->DrawArrow(ToRVec3(p), ToRVec3(p + ft * inSettings.mImpulseScale), Color::sCyan(), 0.02f);
+			}
 		}
+		// §12.1 Manifold-ID + Alter — macht Warm-Starting-Verlust sichtbar
+		if (inSettings.mDrawManifoldInfo && c.mNumPoints > 0 && c.mCacheIndex < mContactCache.size())
+		{
+			const CachedContact &cache = mContactCache[c.mCacheIndex];
+			Vec3 p = ToVec3(c.mBody1->GetPosition()) + c.mBody1->GetRotation() * c.mPoints[0].mLocalAnchor1;
+			char buf[64];
+			std::snprintf(buf, sizeof(buf), "#%u age=%u%s", c.mCacheIndex, cache.mAge, c.mSliding ? " slide" : " stick");
+			inRenderer->DrawText3D(ToRVec3(p), buf, state_col, 0.08f);
+		}
+	}
 }
+
 void PhysicsSystem::DrawBroadPhase(DebugRenderer *inRenderer) const
 {
 	if (inRenderer == nullptr) return;
