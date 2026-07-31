@@ -1,13 +1,13 @@
 // Diagnose-Sample: wann und wie kippt der 30-Block-Turm?
 // Alle Solver-Parameter per Umgebungsvariable, damit sich Hypothesen sweepen lassen.
-#include "../Tls/Physics/PhysicsSystem.h"
-#include "../Tls/Collision/Shape/ConvexShapes.h"
-#include "../Tls/Collision/Shape/SimpleShapes.h"
+#include "../Tal/Physics/PhysicsSystem.h"
+#include "../Tal/Collision/Shape/ConvexShapes.h"
+#include "../Tal/Collision/Shape/SimpleShapes.h"
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
 
-using namespace Tls;
+using namespace Talos;
 
 enum Layers : ObjectLayer { LAYER_STATIC = 0, LAYER_MOVING = 1 };
 class LayerPairFilter final : public ObjectLayerPairFilter {

@@ -3,13 +3,13 @@
 // Freier Koerper, Traegheitsmomente 1 / 2 / 3, Anfangsdrall KNAPP NEBEN der
 // mittleren Achse. Erwartung: periodisches Umklappen (Satz vom Tennisschlaeger).
 // Passiert nichts, ist der implizite Pfad tot.
-#include "../Tls/Physics/PhysicsSystem.h"
-#include "../Tls/Collision/Shape/ConvexShapes.h"
-#include "../Tls/Collision/Shape/SimpleShapes.h"
+#include "../Tal/Physics/PhysicsSystem.h"
+#include "../Tal/Collision/Shape/ConvexShapes.h"
+#include "../Tal/Collision/Shape/SimpleShapes.h"
 #include <cstdio>
 #include <cstdlib>
 
-using namespace Tls;
+using namespace Talos;
 enum Layers : ObjectLayer { LAYER_STATIC = 0, LAYER_MOVING = 1 };
 class LayerPairFilter final : public ObjectLayerPairFilter {
 public: bool ShouldCollide(ObjectLayer, ObjectLayer) const override { return false; } };

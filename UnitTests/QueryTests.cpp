@@ -2,7 +2,7 @@
 // Abnahme: Projektil bei 200 m/s trifft 1-cm-Platte.
 //          Query-Ergebnisse deterministisch sortiert (Regel Q2).
 #include "TestWorld.h"
-#include "../Tls/Collision/CollisionDispatch.h"
+#include "../Tal/Collision/CollisionDispatch.h"
 
 namespace {
 
@@ -96,7 +96,7 @@ TEST_CASE("S11 Queries", "Regel Q2: Ergebnisse deterministisch sortiert und repr
 		                       EMotionType::Static, LAYER_STATIC);
 		ids.push_back(w.mSystem.CreateAndAddBody(s, false));
 	}
-	TLS_UNUSED(rng);
+	TAL_UNUSED(rng);
 
 	auto RunRay = [&]() {
 		AllHitCollisionCollector<RayCastResult> c;
@@ -133,7 +133,7 @@ TEST_CASE("S11 Queries", "CollidePoint / CollideShape / CastShape / GetTriangles
 	w.AddGround();
 	BodyID a = w.AddBox(Vec3(0.5f, 0.5f, 0.5f), RVec3(0, 3, 0));
 	BodyID b = w.AddBox(Vec3(0.5f, 0.5f, 0.5f), RVec3(2, 3, 0));
-	TLS_UNUSED(b);
+	TAL_UNUSED(b);
 	w.mSystem.GetPhysicsSettings().mAllowSleeping = false;
 
 	BroadPhaseLayerFilter bp; ObjectLayerFilter ol; BodyFilter bf;
@@ -241,7 +241,7 @@ TEST_CASE("S11 Queries", "Sensor-Bodies: keine Reaktion, aber Events — und zwa
 	                        EMotionType::Static, LAYER_STATIC);
 	ss.mIsSensor = true;
 	BodyID sensor = w.mSystem.CreateAndAddBody(ss, false);
-	TLS_UNUSED(sensor);
+	TAL_UNUSED(sensor);
 	w.AddGround();
 	BodyID ball = w.AddSphere(0.3f, RVec3(0, 5, 0));
 
@@ -257,7 +257,7 @@ TEST_CASE("S11 Queries", "Sensor-Bodies: keine Reaktion, aber Events — und zwa
 			return std::pair<uint32, uint32>(Min(p.first.GetIndexAndSequenceNumber(), p.second.GetIndexAndSequenceNumber()),
 			                                 Max(p.first.GetIndexAndSequenceNumber(), p.second.GetIndexAndSequenceNumber()));
 		};
-		TLS_UNUSED(key);
+		TAL_UNUSED(key);
 	}
 	CHECK(sorted);
 	std::printf("\n      Kugel bei y=%.3f, %zu Added / %u Persisted / %u Removed ",

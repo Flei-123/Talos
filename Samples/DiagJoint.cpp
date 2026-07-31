@@ -12,15 +12,15 @@
 //
 // Umgebungsvariablen: JOINT=point|hinge|fixed|distance, DIST, TICKS, SUBSTEPS,
 // VELIT, POSIT, WARM (0/1), SOFT (0/1), GRAVITY (0/1), MASS2 (Masse von Koerper 2).
-#include "../Tls/Physics/PhysicsSystem.h"
-#include "../Tls/Physics/Constraints/BasicConstraints.h"
-#include "../Tls/Collision/Shape/ConvexShapes.h"
+#include "../Tal/Physics/PhysicsSystem.h"
+#include "../Tal/Physics/Constraints/BasicConstraints.h"
+#include "../Tal/Collision/Shape/ConvexShapes.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
 #include <string>
 
-using namespace Tls;
+using namespace Talos;
 
 namespace {
 enum Layers : ObjectLayer { LAYER_STATIC = 0, LAYER_MOVING = 1 };

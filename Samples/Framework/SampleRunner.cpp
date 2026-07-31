@@ -3,11 +3,11 @@
 // Abnahmekriterium des EDD: "Jedes Sample laeuft headless im CI mit
 // SaveState/Restore-Hash-Vergleich." Genau das macht der Runner:
 //
-//   ./build/tlssamples --list                Katalog (ausfuehrbare Doku)
-//   ./build/tlssamples --run <name>          ein Sample
-//   ./build/tlssamples --all                 ALLE, mit voller Pruefkette
-//   ./build/tlssamples --category Constraints
-//   ./build/tlssamples --record <name> out.tlsrec [ticks]   fuer den Viewer (S16)
+//   ./build/talsamples --list                Katalog (ausfuehrbare Doku)
+//   ./build/talsamples --run <name>          ein Sample
+//   ./build/talsamples --all                 ALLE, mit voller Pruefkette
+//   ./build/talsamples --category Constraints
+//   ./build/talsamples --record <name> out.talrec [ticks]   fuer den Viewer (S16)
 //
 // Pruefkette je Sample:
 //   1. Lauf A       -> Hash, Gesundheitspruefung nach jedem Tick
@@ -16,15 +16,15 @@
 //                      einmal bis zum Ende: Hash muss wieder A sein (Z2)
 //   4. Erwartung    -> der Check des Samples
 #include "Sample.h"
-#include "../../TlsViewer/Recorder.h"
+#include "../../TalViewer/Recorder.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
 #include <map>
 
-using namespace Tls;
+using namespace Talos;
 
-std::vector<Sample> &Tls::GetSamples() { static std::vector<Sample> s; return s; }
+std::vector<Sample> &Talos::GetSamples() { static std::vector<Sample> s; return s; }
 
 namespace {
 

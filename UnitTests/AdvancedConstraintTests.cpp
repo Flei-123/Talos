@@ -1,7 +1,7 @@
 // §18 S9 — Cone, SwingTwist, SixDOF, Path, RackAndPinion, Gear, Pulley
 // Abnahme S9: Ragdoll mit SwingTwist-Gelenken haelt Pose, zappelt nicht.
 #include "TestWorld.h"
-#include "../Tls/Physics/Constraints/AdvancedConstraints.h"
+#include "../Tal/Physics/Constraints/AdvancedConstraints.h"
 
 namespace {
 

@@ -286,7 +286,7 @@ Feld-für-Feld-Serializer mit Version-Gate wie beim Cache; **kein Reflection-Sys
 (~4–5 MT statt 15, null neue Abhängigkeiten).
 
 Festgeschrieben in **`Docs/REGELN.md`** (R-POD) mit Compile-Zeit-Prüfung
-`TLS_ASSERT_POD_SETTINGS(T)` in `Tls/Core/PodCheck.h`. Die **Implementierung** des
+`TAL_ASSERT_POD_SETTINGS(T)` in `Tal/Core/PodCheck.h`. Die **Implementierung** des
 Settings-Pfads ist bewusst vertagt, bis es echte Assets gibt — die *Regel* gilt ab
 sofort, weil sie rückwirkend teuer ist und der Code nicht.
 
@@ -311,7 +311,7 @@ sofort, weil sie rückwirkend teuer ist und der Code nicht.
 | **Gefunden durch** | S15: ThreadSanitizer-Lauf (`build.sh tsan`, gcc-12 — clang-14 hat hier keine TSan-Runtime). **2 Meldungen**, beide dieselbe Ursache. |
 | **Ursache** | `gSATStats` (Diagnosezaehler fuer die Pruning-Rate, §3.2) wurde aus der **parallelen Narrowphase** heraus mit `++` hochgezaehlt — klassisches Datenrennen, harmlose Wirkung (Zaehlerstand), aber genau die Fehlerklasse, die TSan finden soll. |
 | **Behoben** | `SATStats`-Felder sind jetzt `std::atomic<uint64>`, Zugriff `relaxed` (reine Diagnosezahlen, keine Synchronisation; §6.5 verbietet nur FLOAT-Atomics). Test-API: `Reset()/GetTested()/GetTotal()`. |
-| **Verifikation S15** | Vier Konfigurationen, je **94 Faelle, 0 Fehler**: release, **TSan (0 Warnungen)**, **ASan+UBSan (0 Reports)**, **skalarer Referenzpfad** (`TLS_MATH_FORCE_SCALAR`, neu in `build.sh`). |
+| **Verifikation S15** | Vier Konfigurationen, je **94 Faelle, 0 Fehler**: release, **TSan (0 Warnungen)**, **ASan+UBSan (0 Reports)**, **skalarer Referenzpfad** (`TAL_MATH_FORCE_SCALAR`, neu in `build.sh`). |
 | **Test-Hygiene** | Der Sleeping-Budget-Test (Z5, 0.5 ms/Tick) misst unter Sanitizern die Sanitizer, nicht den Solver — Budget dort jetzt ausgesetzt (Compile-Zeit-Erkennung `__SANITIZE_*`/`__has_feature`). |
 
 *Fortsetzung folgt mit S16 ff.*
@@ -388,12 +388,12 @@ sofort, weil sie rückwirkend teuer ist und der Code nicht.
 
 Der EDD beschreibt den Recorder inhaltlich („Kameraposition, Geometrie-IDs
 dedupliziert per Hash, Transforms, Farben, Text") aber ohne Format. Festgelegt in
-`TlsViewer/RecordStream.h`:
+`TalViewer/RecordStream.h`:
 
 | | |
 |---|---|
 | **Chunks** | `Geometry, FrameBegin, Line, Triangle, Text, GeomInst, Tag, FrameEnd, Index, End` |
-| **Kopf** | Magic `TLSR`, Version, Endianness-Probe, `sizeof(Real)` — dieselbe Prüfkette wie beim Shape-Cache (§12.3) |
+| **Kopf** | Magic `TALR`, Version, Endianness-Probe, `sizeof(Real)` — dieselbe Prüfkette wie beim Shape-Cache (§12.3) |
 | **Index** | Offset-Tabelle **am Ende**, plus Trailer. **Optional**: fehlt sie, baut die Session sie beim Laden in einem Durchlauf auf. Begründung: eine abgebrochene Aufnahme ist der Normalfall — man zeichnet auf, *weil* etwas abstürzt. Regressionstest „Abgebrochene Aufzeichnung bleibt abspielbar" schneidet den Stream auf ⅔ ab und spielt ihn vorwärts **und** rückwärts. |
 | **Etikett** | `Tag`-Chunk (BodyIndex, IslandIndex) gilt bis zum nächsten Tag und wird **pro Frame zurückgesetzt** — sonst erbt Frame N+1 still das letzte Etikett von Frame N. Dafür neu: `DebugRenderer::SetDrawTag` (virtuell, Default leer), gesetzt von `DrawBodies`/`DrawContacts`. |
 | **Nicht enthalten** | Kompression und Delta-Kodierung zwischen Frames. Bei 23 KiB/Frame und 60 fps sind das 1,4 MiB/s — für Datei und LAN ausreichend, für WAN-Streaming nicht. Vermerkt, nicht gebaut. |

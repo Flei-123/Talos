@@ -10,9 +10,9 @@ wo die Fehler passieren: auf dem Buildserver, im CI, über SSH.
 ## Aufzeichnen
 
 ```cpp
-#include "TlsViewer/Recorder.h"
+#include "TalViewer/Recorder.h"
 
-StreamOutFile file("session.tlsrec");
+StreamOutFile file("session.talrec");
 DebugRendererRecorder rec(file);
 
 for (uint t = 0; t < ticks; ++t)
@@ -35,17 +35,17 @@ DebugRendererRecorder rec(sink);
 ```
 
 Fertiges Beispiel: `Samples/RecordDemo.cpp`
-(`./build/RecordDemo out.tlsrec 240` bzw. `--tcp 127.0.0.1 9000`).
+(`./build/RecordDemo out.talrec 240` bzw. `--tcp 127.0.0.1 9000`).
 
 ## Abspielen
 
 ```
-./build/tlsviewer --info    session.tlsrec
-./build/tlsviewer --play    session.tlsrec [--reverse] [--from N] [--to M] [--ascii]
-./build/tlsviewer --step    session.tlsrec          # Enter = weiter, r = Richtung, q = Ende
-./build/tlsviewer --shot    session.tlsrec 120 bild.ppm --width 960 --height 540 --solid
-./build/tlsviewer --verify  session.tlsrec          # Abnahme S16
-./build/tlsviewer --serve   9000 live.tlsrec        # Live-Stream mitschreiben
+./build/talviewer --info    session.talrec
+./build/talviewer --play    session.talrec [--reverse] [--from N] [--to M] [--ascii]
+./build/talviewer --step    session.talrec          # Enter = weiter, r = Richtung, q = Ende
+./build/talviewer --shot    session.talrec 120 bild.ppm --width 960 --height 540 --solid
+./build/talviewer --verify  session.talrec          # Abnahme S16
+./build/talviewer --serve   9000 live.talrec        # Live-Stream mitschreiben
 ```
 
 Kamera: `--yaw`, `--pitch`, `--dist` (ohne Angabe wird die Szene automatisch
@@ -70,7 +70,7 @@ eingerahmt). Filter: `--body <index>`, `--island <index>`, `--keep-untagged`.
 und per Zufallszugriff — und vergleicht **Frame-Hashes**, nicht Bilder:
 
 ```
-Abnahme S16 an session.tlsrec (240 Frames)
+Abnahme S16 an session.talrec (240 Frames)
   vorwaerts 240 Frames, rueckwaerts 240 Frames -> identisch
   Zufallszugriff (jeder 7. Frame) -> identisch
 ABNAHME BESTANDEN

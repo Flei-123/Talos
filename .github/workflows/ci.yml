@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Bauen
-        run: CXX=${{ matrix.cxx }} TLS_OUT_SUFFIX=_ci ./build.sh ${{ matrix.mode }}
+        run: CXX=${{ matrix.cxx }} TAL_OUT_SUFFIX=_ci ./build.sh ${{ matrix.mode }}
       - name: Tests
         run: ./build_ci/test_talos
 
@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Bauen
-        run: TLS_OUT_SUFFIX=_san ./build.sh ${{ matrix.mode }}
+        run: TAL_OUT_SUFFIX=_san ./build.sh ${{ matrix.mode }}
       # TSan bricht mit "FATAL: unexpected memory mapping" ab, wenn ASLR an ist.
       - name: Tests
         run: setarch -R ./build_san/test_talos
@@ -53,7 +53,7 @@ jobs:
         run: ./build/Benchmark --check PerformanceTest/baseline_ci.txt --tol 3.0
       - name: SIMD vs skalar
         run: |
-          TLS_OUT_SUFFIX=_scalar ./build.sh scalar
+          TAL_OUT_SUFFIX=_scalar ./build.sh scalar
           A=$(./build/HashProbe 300 | grep '^HASH')
           B=$(./build_scalar/HashProbe 300 | grep '^HASH')
           echo "SSE:    $A"; echo "skalar: $B"

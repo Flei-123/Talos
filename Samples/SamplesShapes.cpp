@@ -2,7 +2,7 @@
 // Jedes Sample zeigt EINE Eigenschaft und prueft sie messbar nach.
 #include "Framework/Sample.h"
 
-using namespace Tls;
+using namespace Talos;
 
 namespace {
 
@@ -233,7 +233,7 @@ REGISTER_SAMPLE("Shapes", "shape_heightfield", "HeightField-Gelaende mit Senke",
 
 REGISTER_SAMPLE("Shapes", "shape_plane", "Halbraum als unendlicher Boden (§9.3)", 120,
 	[](SampleContext &c) {
-		c.AddBody(new PlaneShape(TlsPlane(Vec3::sAxisY(), 0.0f), 100.0f), RVec3(0, 0, 0), EMotionType::Static);
+		c.AddBody(new PlaneShape(TalPlane(Vec3::sAxisY(), 0.0f), 100.0f), RVec3(0, 0, 0), EMotionType::Static);
 		c.mTracked.push_back(c.AddSphere(0.5f, RVec3(0, 4, 0)));
 	},
 	RestsAt(0.5f, 0.1f))

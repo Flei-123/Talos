@@ -16,11 +16,11 @@
 // die Zeiten noch die Hashes vergleichbar) und liefert Rueckgabewert 1, wenn
 //   (a) ein State-Hash abweicht  -> Verhalten geaendert, harte Regression, oder
 //   (b) eine Zeit ueber Baseline * (1 + Toleranz) liegt (--tol, Default 0,25).
-#include "../Tls/Physics/PhysicsSystem.h"
-#include "../Tls/Physics/Constraints/BasicConstraints.h"
-#include "../Tls/Collision/Shape/ConvexShapes.h"
-#include "../Tls/Collision/Shape/SimpleShapes.h"
-#include "../Tls/Core/Profiler.h"
+#include "../Tal/Physics/PhysicsSystem.h"
+#include "../Tal/Physics/Constraints/BasicConstraints.h"
+#include "../Tal/Collision/Shape/ConvexShapes.h"
+#include "../Tal/Collision/Shape/SimpleShapes.h"
+#include "../Tal/Core/Profiler.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -30,7 +30,7 @@
 #include <map>
 #include <chrono>
 
-using namespace Tls;
+using namespace Talos;
 
 enum Layers : ObjectLayer { LAYER_STATIC = 0, LAYER_MOVING = 1 };
 class LayerPairFilter final : public ObjectLayerPairFilter {

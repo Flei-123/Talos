@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 
 MODE="${1:-release}"          # debug | release | checked
 JOBS="${JOBS:-$(nproc)}"
-OUT=build${TLS_OUT_SUFFIX:-}
+OUT=build${TAL_OUT_SUFFIX:-}
 mkdir -p $OUT/obj
 
 # §5.1: -ffp-contract=off  (FMA-Kontraktion aus)
@@ -21,22 +21,22 @@ case "$(uname -m)" in
   aarch64) ARCH="-march=armv8-a" ;;
   *) ARCH="" ;;
 esac
-DEFS="-DTLS_ENABLE_DETERMINISM_LOG -DTLS_PROFILE -DTLS_DEBUG_RENDERER"
+DEFS="-DTAL_ENABLE_DETERMINISM_LOG -DTAL_PROFILE -DTAL_DEBUG_RENDERER"
 case "$MODE" in
-  debug)   FLAGS="-O0 -g -DTLS_ENABLE_ASSERTS" ;;
-  checked) FLAGS="-O2 -g -DTLS_ENABLE_ASSERTS" ;;
+  debug)   FLAGS="-O0 -g -DTAL_ENABLE_ASSERTS" ;;
+  checked) FLAGS="-O2 -g -DTAL_ENABLE_ASSERTS" ;;
   release) FLAGS="-O2" ;;
   # §12.4/S15: ThreadSanitizer. Faengt genau die Klasse Fehler, die A19 war
   # (Gelenke schlafender Bodies im selben Farbtopf -> gleichzeitiger Zugriff).
-  tsan)    FLAGS="-O1 -g -fsanitize=thread -DTLS_ENABLE_ASSERTS"; CXX="${CXX:-g++}" ;;   # clang-14 hat hier keine TSan-Runtime, gcc-12 schon
-  asan)    FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTLS_ENABLE_ASSERTS" ;;
-  scalar)  FLAGS="-O2 -DTLS_MATH_FORCE_SCALAR" ;;   # §5.1: skalarer Referenzpfad
+  tsan)    FLAGS="-O1 -g -fsanitize=thread -DTAL_ENABLE_ASSERTS"; CXX="${CXX:-g++}" ;;   # clang-14 hat hier keine TSan-Runtime, gcc-12 schon
+  asan)    FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTAL_ENABLE_ASSERTS" ;;
+  scalar)  FLAGS="-O2 -DTAL_MATH_FORCE_SCALAR" ;;   # §5.1: skalarer Referenzpfad
   *) echo "Unbekannter Modus: $MODE"; exit 1 ;;
 esac
-[ -n "$TLS_EXTRA" ] && DEFS="$DEFS $TLS_EXTRA"
+[ -n "$TAL_EXTRA" ] && DEFS="$DEFS $TAL_EXTRA"
 
-# TlsViewer/Main.cpp ist ein eigenes Programm, nicht Teil der Bibliothek.
-SRC=$(find Tls TlsC TlsTools TlsViewer -name '*.cpp' ! -name 'Main.cpp' | sort)
+# TalViewer/Main.cpp ist ein eigenes Programm, nicht Teil der Bibliothek.
+SRC=$(find Tal TalC TalTools TalViewer -name '*.cpp' ! -name 'Main.cpp' | sort)
 TEST_SRC=$(find UnitTests -name '*.cpp' | sort)
 
 echo "TALOS build: mode=$MODE arch=$ARCH jobs=$JOBS"
@@ -81,14 +81,14 @@ $CXX $COMMON $ARCH $FLAGS $OBJS -o $OUT/test_talos -pthread
 echo "-> $OUT/test_talos"
 
 # Samples/Framework/*.cpp und Samples/Samples*.cpp bilden EIN Programm
-# (tlssamples) — sie werden zusammengelinkt, nicht je einzeln.
+# (talsamples) — sie werden zusammengelinkt, nicht je einzeln.
 SAMPLE_SUITE=$(ls Samples/Framework/*.cpp Samples/Samples*.cpp 2>/dev/null | sort)
 
 # Samples + PerformanceTest + Viewer
-for s in Samples/Diag*.cpp Samples/Fuzz.cpp Samples/HashProbe.cpp Samples/RecordDemo.cpp PerformanceTest/*.cpp TlsViewer/Main.cpp; do
+for s in Samples/Diag*.cpp Samples/Fuzz.cpp Samples/HashProbe.cpp Samples/RecordDemo.cpp PerformanceTest/*.cpp TalViewer/Main.cpp; do
   [ -e "$s" ] || continue
   name=$(basename "$s" .cpp)
-  [ "$s" = "TlsViewer/Main.cpp" ] && name=tlsviewer
+  [ "$s" = "TalViewer/Main.cpp" ] && name=talviewer
   LIB_OBJS=$(echo $OBJS | tr ' ' '\n' | grep -v 'UnitTests_' | tr '\n' ' ')
   $CXX $COMMON $ARCH $FLAGS $DEFS "$s" $LIB_OBJS -o "$OUT/$name" -pthread
   echo "-> $OUT/$name"
@@ -97,7 +97,7 @@ done
 # Sample-Suite (§18 S17): alle Sample-Dateien + Runner in EIN Binary
 if [ -n "$SAMPLE_SUITE" ]; then
   LIB_OBJS=$(echo $OBJS | tr ' ' '\n' | grep -v 'UnitTests_' | tr '\n' ' ')
-  $CXX $COMMON $ARCH $FLAGS $DEFS $SAMPLE_SUITE $LIB_OBJS -o "$OUT/tlssamples" -pthread
-  echo "-> $OUT/tlssamples"
+  $CXX $COMMON $ARCH $FLAGS $DEFS $SAMPLE_SUITE $LIB_OBJS -o "$OUT/talsamples" -pthread
+  echo "-> $OUT/talsamples"
 fi
 echo "BUILD OK"

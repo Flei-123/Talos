@@ -3,7 +3,7 @@
 // Die Property-Tests in UnitTests/MathTests.cpp vergleichen den SSE-Pfad von Vec3
 // bitgenau gegen die skalare Referenz (ScalarRef). Das prueft die Bausteine.
 // Diese Sonde prueft die Aussage, die wirklich zaehlt: laeuft die GANZE Simulation
-// im skalaren Build (TLS_MATH_FORCE_SCALAR) auf denselben State-Hash wie im
+// im skalaren Build (TAL_MATH_FORCE_SCALAR) auf denselben State-Hash wie im
 // SIMD-Build? Dieselbe Sonde dient als Compiler-Kreuzprobe (g++ vs clang++).
 //
 // Aufruf:   ./build/HashProbe [ticks]        Standard 300
@@ -12,18 +12,18 @@
 // Verwendet von ci.sh: die Hashes aus build/, build_scalar/ und dem clang-Build
 // muessen uebereinstimmen. Weicht einer ab, zeigt --trace den ERSTEN Tick, an dem
 // die Pfade auseinanderlaufen — das ist die eigentliche Diagnoseinformation.
-#include "../Tls/Physics/PhysicsSystem.h"
-#include "../Tls/Physics/Constraints/BasicConstraints.h"
-#include "../Tls/Collision/Shape/ConvexShapes.h"
-#include "../Tls/Collision/Shape/ConvexHullShape.h"
-#include "../Tls/Collision/Shape/CompoundShape.h"
-#include "../Tls/Collision/Shape/DecoratedShape.h"
+#include "../Tal/Physics/PhysicsSystem.h"
+#include "../Tal/Physics/Constraints/BasicConstraints.h"
+#include "../Tal/Collision/Shape/ConvexShapes.h"
+#include "../Tal/Collision/Shape/ConvexHullShape.h"
+#include "../Tal/Collision/Shape/CompoundShape.h"
+#include "../Tal/Collision/Shape/DecoratedShape.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
 #include <vector>
 
-using namespace Tls;
+using namespace Talos;
 
 namespace {
 enum Layers : ObjectLayer { LAYER_STATIC = 0, LAYER_MOVING = 1 };
@@ -150,7 +150,7 @@ int main(int argc, char **argv)
 
 	std::printf("HashProbe: %u Bodies, %u Ticks, Mathe-Pfad = %s\n",
 		sys.GetBodyManager().GetNumBodies(), ticks,
-#if defined(TLS_USE_SSE)
+#if defined(TAL_USE_SSE)
 		"SSE"
 #else
 		"skalar"

@@ -2,10 +2,10 @@
 // gefunden hat (Samples/Fuzz.cpp ist der vollstaendige Fuzzer, hier stehen die
 // eingefrorenen Faelle plus ein kurzer Fuzz-Lauf, der in die CI passt).
 #include "TestWorld.h"
-#include "../Tls/Physics/Constraints/BasicConstraints.h"
-#include "../Tls/Collision/Shape/ConvexHullShape.h"
-#include "../Tls/Collision/Shape/CompoundShape.h"
-#include "../Tls/Collision/Shape/DecoratedShape.h"
+#include "../Tal/Physics/Constraints/BasicConstraints.h"
+#include "../Tal/Collision/Shape/ConvexHullShape.h"
+#include "../Tal/Collision/Shape/CompoundShape.h"
+#include "../Tal/Collision/Shape/DecoratedShape.h"
 
 // ---------------------------------------------------------------------------
 // A22: Zwischen den Substeps wurden die Ankerpunkte eines Gelenks nachgezogen,

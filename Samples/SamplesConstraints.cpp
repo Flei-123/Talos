@@ -2,7 +2,7 @@
 // Alle zwoelf Gelenktypen aus §10.2, dazu Motoren, Limits, Federn und Bruch.
 #include "Framework/Sample.h"
 
-using namespace Tls;
+using namespace Talos;
 
 namespace {
 

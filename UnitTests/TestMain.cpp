@@ -1,5 +1,5 @@
 #include "TestFramework.h"
-#include "../Tls/Core/Core.h"
+#include "../Tal/Core/Core.h"
 #include <cstdlib>
 #include <unistd.h>
 
@@ -29,7 +29,7 @@ static size_t GetRSSkB()
 int main(int argc, char **argv)
 {
 	const char *filter = argc > 1 ? argv[1] : nullptr;
-	const bool show_rss = std::getenv("TLS_TEST_RSS") != nullptr;
+	const bool show_rss = std::getenv("TAL_TEST_RSS") != nullptr;
 	int num_run = 0, num_failed_cases = 0;
 	const char *last_suite = nullptr;
 	size_t rss_start = GetRSSkB(), rss_peak = rss_start;

@@ -3,9 +3,9 @@
 // Geprueft wird headless mit einem zaehlenden Renderer: fuer jeden Punkt der
 // §12.1-Liste muss messbar Geometrie entstehen — und beim Abschalten NICHT.
 #include "TestWorld.h"
-#include "../Tls/Renderer/DebugRenderer.h"
-#include "../Tls/Collision/Shape/MeshShape.h"
-#include "../Tls/Physics/Constraints/BasicConstraints.h"
+#include "../Tal/Renderer/DebugRenderer.h"
+#include "../Tal/Collision/Shape/MeshShape.h"
+#include "../Tal/Physics/Constraints/BasicConstraints.h"
 #include <map>
 
 namespace {
@@ -119,7 +119,7 @@ TEST_CASE("S13 Debug", "§12.1: Kontakt-Visualisierung inklusive Impulse, Alter 
 	BodyID resting = w.AddBox(Vec3(0.5f, 0.5f, 0.5f), RVec3(0, 0.5f, 0));
 	BodyID sliding = w.AddBox(Vec3(0.5f, 0.5f, 0.5f), RVec3(4, 0.5f, 0));
 	w.mSystem.TryGetBody(sliding)->SetLinearVelocity(Vec3(6.0f, 0, 0));
-	TLS_UNUSED(resting);
+	TAL_UNUSED(resting);
 	w.Step(20);
 	struct Wrap { World &w; } dw { w };
 	CountingRenderer r;

@@ -1,10 +1,10 @@
 // §18 S14 — Profiler + Serialisierung
 // Abnahme: "Chrome-Trace-Export funktioniert. Asset aus v1 laedt in v2."
 #include "TestWorld.h"
-#include "../Tls/Collision/Shape/ShapeSerialization.h"
-#include "../Tls/Collision/Shape/CompoundShape.h"
-#include "../Tls/Collision/Shape/DecoratedShape.h"
-#include "../Tls/Core/Profiler.h"
+#include "../Tal/Collision/Shape/ShapeSerialization.h"
+#include "../Tal/Collision/Shape/CompoundShape.h"
+#include "../Tal/Collision/Shape/DecoratedShape.h"
+#include "../Tal/Core/Profiler.h"
 #include <cstdio>
 #include <string>
 
@@ -29,7 +29,7 @@ TEST_CASE("S14 Profiler", "Chrome-Trace-Export funktioniert")
 		for (const ProfileSample &s : samples)
 			if (s.mName != nullptr && std::string(s.mName).find(p) != std::string::npos) { ++found; break; }
 
-	const char *path = "/tmp/tls_trace_test.json";
+	const char *path = "/tmp/tal_trace_test.json";
 	std::remove(path);
 	CHECK_MSG(Profiler::DumpChromeTrace(path), "der Chrome-Trace-Export muss gelingen");
 	// Datei muss existieren und gueltiges JSON-Geruest haben
@@ -241,7 +241,7 @@ TEST_CASE("S14 Serialisierung", "Regel S1: Cache per Content-Hash, Versionsbruch
 }
 
 // ---------------------------------------------------------------- Regel R-POD
-#include "../Tls/Core/PodCheck.h"
+#include "../Tal/Core/PodCheck.h"
 
 namespace {
 
@@ -255,7 +255,7 @@ struct ExampleBoxShapeSettings
 	float  mDensity = 1000.0f;
 	uint64 mUserData = 0;
 };
-TLS_ASSERT_POD_SETTINGS(ExampleBoxShapeSettings);
+TAL_ASSERT_POD_SETTINGS(ExampleBoxShapeSettings);
 
 struct ExampleCompoundSubShapeSettings
 {
@@ -264,13 +264,13 @@ struct ExampleCompoundSubShapeSettings
 	uint32 mShapeIndex = 0;          // INDEX, kein Ref<Shape>
 	uint32 mUserData = 0;
 };
-TLS_ASSERT_POD_SETTINGS(ExampleCompoundSubShapeSettings);
+TAL_ASSERT_POD_SETTINGS(ExampleCompoundSubShapeSettings);
 
 } // anonymous
 
 TEST_CASE("S14 Serialisierung", "Regel R-POD: Settings-Structs sind POD und ohne Reflection serialisierbar")
 {
-	// Compile-Zeit ist die eigentliche Pruefung (TLS_ASSERT_POD_SETTINGS oben).
+	// Compile-Zeit ist die eigentliche Pruefung (TAL_ASSERT_POD_SETTINGS oben).
 	CHECK(IsPodSettings<ExampleBoxShapeSettings>::value);
 	CHECK(IsPodSettings<ExampleCompoundSubShapeSettings>::value);
 	// Gegenprobe: ein Struct mit std::string bricht die Regel

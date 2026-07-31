@@ -3,10 +3,10 @@
 // Geprueft wird ueber FRAME-HASHES, nicht ueber Bilder: rueckwaerts abgespielt
 // muss Frame k bitgenau derselbe sein wie vorwaerts.
 #include "TestWorld.h"
-#include "../TlsViewer/Recorder.h"
-#include "../TlsViewer/Session.h"
-#include "../TlsViewer/SoftRender.h"
-#include "../Tls/Physics/Constraints/BasicConstraints.h"
+#include "../TalViewer/Recorder.h"
+#include "../TalViewer/Session.h"
+#include "../TalViewer/SoftRender.h"
+#include "../Tal/Physics/Constraints/BasicConstraints.h"
 #include <thread>
 
 namespace {

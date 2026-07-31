@@ -22,7 +22,7 @@ step()  { echo; echo "==========================================================
 build() {
 	local suffix="$1" mode="$2" cxx="${3:-g++}" extra="${4:-}"
 	step "BUILD $mode  ($cxx${extra:+, $extra})  -> build${suffix}"
-	if CXX="$cxx" TLS_OUT_SUFFIX="$suffix" TLS_EXTRA="$extra" ./build.sh "$mode" > "/tmp/talos_ci_build${suffix}.log" 2>&1; then
+	if CXX="$cxx" TAL_OUT_SUFFIX="$suffix" TAL_EXTRA="$extra" ./build.sh "$mode" > "/tmp/talos_ci_build${suffix}.log" 2>&1; then
 		echo "  ok"
 		return 0
 	fi
@@ -86,8 +86,8 @@ fi
 
 # ---------------------------------------------------------------- 3b. Viewer (S16)
 step "VIEWER: Aufzeichnung + Abnahme (rueckwaerts abspielbar)"
-REC=/tmp/talos_ci_session.tlsrec
-if ./build/RecordDemo "$REC" 120 > /tmp/talos_ci_record.log 2>&1 && ./build/tlsviewer --verify "$REC" > /tmp/talos_ci_viewer.log 2>&1; then
+REC=/tmp/talos_ci_session.talrec
+if ./build/RecordDemo "$REC" 120 > /tmp/talos_ci_record.log 2>&1 && ./build/talviewer --verify "$REC" > /tmp/talos_ci_viewer.log 2>&1; then
 	tail -1 /tmp/talos_ci_record.log
 	grep -E "vorwaerts|Zufallszugriff|ABNAHME" /tmp/talos_ci_viewer.log
 	note "VIEWER: Abnahme bestanden"
@@ -97,7 +97,7 @@ else
 	note "VIEWER: ABNAHME FEHLGESCHLAGEN"
 fi
 # Standbild rendern — faengt Fehler, die nur beim Zeichnen auftreten.
-if ./build/tlsviewer --shot "$REC" 60 /tmp/talos_ci_frame.ppm --width 320 --height 200 --solid > /tmp/talos_ci_shot.log 2>&1; then
+if ./build/talviewer --shot "$REC" 60 /tmp/talos_ci_frame.ppm --width 320 --height 200 --solid > /tmp/talos_ci_shot.log 2>&1; then
 	head -1 /tmp/talos_ci_shot.log
 	note "VIEWER: Standbild gerendert"
 else
@@ -108,7 +108,7 @@ rm -f "$REC" /tmp/talos_ci_frame.ppm
 
 # ---------------------------------------------------------------- 4. skalarer Pfad
 build _scalar scalar g++ || true
-tests _scalar "skalarer Mathe-Pfad (TLS_MATH_FORCE_SCALAR)"
+tests _scalar "skalarer Mathe-Pfad (TAL_MATH_FORCE_SCALAR)"
 
 step "SIMD vs. SKALAR auf Systemebene (Samples/HashProbe)"
 H_SSE=$(./build/HashProbe 300 2>/dev/null | grep '^HASH' | awk '{print $2}')

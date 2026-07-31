@@ -1,11 +1,11 @@
 // §18 S0 — Frame-Arena, FreeList, JobSystem, RNG
 #include "TestFramework.h"
-#include "../Tls/Core/Memory.h"
-#include "../Tls/Core/JobSystem.h"
-#include "../Tls/Core/Hash.h"
+#include "../Tal/Core/Memory.h"
+#include "../Tal/Core/JobSystem.h"
+#include "../Tal/Core/Hash.h"
 #include <numeric>
 
-using namespace Tls;
+using namespace Talos;
 
 TEST_CASE("S0 Core", "Frame-Arena: Bump-Allokation, LIFO-Free, High-Water")
 {

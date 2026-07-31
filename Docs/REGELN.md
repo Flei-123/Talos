@@ -39,12 +39,12 @@ im *Container*, nicht in das Settings-Struct selbst; das Struct hält den Index.
 
 ### Prüfung
 
-`Tls/Core/PodCheck.h` stellt `TLS_ASSERT_POD_SETTINGS(T)` bereit. Das Makro
+`Tal/Core/PodCheck.h` stellt `TAL_ASSERT_POD_SETTINGS(T)` bereit. Das Makro
 scheitert zur **Compile-Zeit**, wenn ein Settings-Struct die Regel bricht:
 
 ```cpp
 struct BoxShapeSettings { Vec3 mHalfExtent; float mConvexRadius; float mDensity; };
-TLS_ASSERT_POD_SETTINGS(BoxShapeSettings);
+TAL_ASSERT_POD_SETTINGS(BoxShapeSettings);
 ```
 
 Geprüft werden: trivial kopierbar, Standard-Layout, kein polymorpher Typ,

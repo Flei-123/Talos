@@ -3,7 +3,7 @@
 // Abnahme S4 (nachgereicht): 20-Glied-Kette haengt nicht durch.
 #include "TestWorld.h"
 #include <utility>
-#include "../Tls/Physics/Constraints/BasicConstraints.h"
+#include "../Tal/Physics/Constraints/BasicConstraints.h"
 
 namespace {
 
@@ -37,7 +37,7 @@ TEST_CASE("S8 Constraints", "PointConstraint: Pendel bleibt am Ankerpunkt")
 	const Body *bb = w.mSystem.TryGetBody(b);
 	// Der Ankerpunkt von Koerper 2 muss auf (0,5,0) bleiben.
 	Vec3 anchor2 = ToVec3(bb->GetPosition()) + bb->GetRotation() * bb->GetRotation().InverseRotate(Vec3(0, 5, 0) - ToVec3(bb->GetPosition()));
-	TLS_UNUSED(anchor2);
+	TAL_UNUSED(anchor2);
 	float dist = (ToVec3(bb->GetPosition()) - Vec3(0, 5, 0)).Length();
 	CHECK_NEAR(dist, 1.0f, 0.02);                     // Pendellaenge bleibt erhalten
 	CHECK((float)bb->GetPosition().y < 4.5f);          // es haengt nach unten

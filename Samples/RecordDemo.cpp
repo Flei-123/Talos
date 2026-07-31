@@ -4,17 +4,17 @@
 // Kiste, Pendelkette, Projektil mit CCD) und schreibt jeden Tick ueber den
 // DebugRendererRecorder in einen Stream.
 //
-//   ./build/RecordDemo out.tlsrec [ticks]        in eine Datei
+//   ./build/RecordDemo out.talrec [ticks]        in eine Datei
 //   ./build/RecordDemo --tcp 127.0.0.1 9000 [ticks]   live an einen Viewer
-#include "../Tls/Physics/PhysicsSystem.h"
-#include "../Tls/Physics/Constraints/BasicConstraints.h"
-#include "../Tls/Collision/Shape/ConvexShapes.h"
-#include "../TlsViewer/Recorder.h"
+#include "../Tal/Physics/PhysicsSystem.h"
+#include "../Tal/Physics/Constraints/BasicConstraints.h"
+#include "../Tal/Collision/Shape/ConvexShapes.h"
+#include "../TalViewer/Recorder.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
 
-using namespace Tls;
+using namespace Talos;
 
 namespace {
 enum Layers : ObjectLayer { LAYER_STATIC = 0, LAYER_MOVING = 1 };
@@ -81,7 +81,7 @@ void BuildScene(PhysicsSystem &sys)
 
 int main(int argc, char **argv)
 {
-	const char *path = "session.tlsrec";
+	const char *path = "session.talrec";
 	const char *host = nullptr;
 	uint16 port = 0;
 	uint ticks = 240;

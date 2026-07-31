@@ -2,9 +2,9 @@
 // Abnahme: Verschachtelte Compounds: Kontakt bis zum Dreieck rueckverfolgbar.
 //          Massenberechnung gegen analytische Referenz auf 1e-5.
 #include "TestWorld.h"
-#include "../Tls/Collision/Shape/CompoundShape.h"
-#include "../Tls/Collision/Shape/DecoratedShape.h"
-#include "../Tls/Collision/Shape/MeshShape.h"
+#include "../Tal/Collision/Shape/CompoundShape.h"
+#include "../Tal/Collision/Shape/DecoratedShape.h"
+#include "../Tal/Collision/Shape/MeshShape.h"
 
 // ---------------------------------------------------------------- Masse + Steiner
 TEST_CASE("S10 Compound", "Steiner-Kombination gegen analytische Referenz auf 1e-5")

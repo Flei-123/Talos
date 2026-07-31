@@ -1,12 +1,12 @@
 // §18 S3/S6 — Narrowphase, Manifold, GJK/EPA/SAT
 #include "TestFramework.h"
-#include "../Tls/Collision/ContactManifold.h"
-#include "../Tls/Collision/Shape/ConvexShapes.h"
-#include "../Tls/Collision/Shape/ConvexHullShape.h"
-#include "../TlsTools/ConvexHullBuilder.h"
-#include "../Tls/Core/Hash.h"
+#include "../Tal/Collision/ContactManifold.h"
+#include "../Tal/Collision/Shape/ConvexShapes.h"
+#include "../Tal/Collision/Shape/ConvexHullShape.h"
+#include "../TalTools/ConvexHullBuilder.h"
+#include "../Tal/Core/Hash.h"
 
-using namespace Tls;
+using namespace Talos;
 
 static Mat44 T(const Vec3 &p) { return Mat44::sTranslation(p); }
 static Mat44 TR(const Vec3 &p, const Quat &q) { return Mat44::sRotationTranslation(q, p); }

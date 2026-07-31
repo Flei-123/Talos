@@ -15,21 +15,21 @@
 // Ein Sample beschreibt NUR die Szene. Es steppt nicht selbst und gibt nichts
 // aus — sonst laesst es sich nicht dreimal hintereinander laufen lassen.
 #pragma once
-#include "../../Tls/Physics/PhysicsSystem.h"
-#include "../../Tls/Collision/Shape/ConvexShapes.h"
-#include "../../Tls/Collision/Shape/SimpleShapes.h"
-#include "../../Tls/Collision/Shape/CompoundShape.h"
-#include "../../Tls/Collision/Shape/DecoratedShape.h"
-#include "../../Tls/Collision/Shape/ConvexHullShape.h"
-#include "../../Tls/Collision/Shape/MeshShape.h"
-#include "../../Tls/Collision/Shape/HeightFieldShape.h"
-#include "../../Tls/Physics/Constraints/BasicConstraints.h"
-#include "../../Tls/Physics/Constraints/AdvancedConstraints.h"
+#include "../../Tal/Physics/PhysicsSystem.h"
+#include "../../Tal/Collision/Shape/ConvexShapes.h"
+#include "../../Tal/Collision/Shape/SimpleShapes.h"
+#include "../../Tal/Collision/Shape/CompoundShape.h"
+#include "../../Tal/Collision/Shape/DecoratedShape.h"
+#include "../../Tal/Collision/Shape/ConvexHullShape.h"
+#include "../../Tal/Collision/Shape/MeshShape.h"
+#include "../../Tal/Collision/Shape/HeightFieldShape.h"
+#include "../../Tal/Physics/Constraints/BasicConstraints.h"
+#include "../../Tal/Physics/Constraints/AdvancedConstraints.h"
 #include <functional>
 #include <string>
 #include <vector>
 
-namespace Tls {
+namespace Talos {
 
 enum Layers : ObjectLayer { LAYER_STATIC = 0, LAYER_MOVING = 1 };
 
@@ -125,14 +125,14 @@ std::vector<Sample> &GetSamples();
 // derselben Zeile in verschiedenen Dateien erzeugten sonst zwei Klassen gleichen
 // Namens mit inline-Ctor -> ODR-Verletzung, und eines der beiden Samples wuerde
 // nie registriert (genau dieser Bug hat in S0 vier Unit-Tests stillgelegt).
-#define TLS_SAMPLE_CAT2(a, b) a##b
-#define TLS_SAMPLE_CAT(a, b) TLS_SAMPLE_CAT2(a, b)
+#define TAL_SAMPLE_CAT2(a, b) a##b
+#define TAL_SAMPLE_CAT(a, b) TAL_SAMPLE_CAT2(a, b)
 #define REGISTER_SAMPLE(category, name, what, ticks, build_fn, check_fn)         \
 	namespace {                                                                  \
-		struct TLS_SAMPLE_CAT(_sample_reg_, __LINE__) {                          \
-			TLS_SAMPLE_CAT(_sample_reg_, __LINE__)()                             \
+		struct TAL_SAMPLE_CAT(_sample_reg_, __LINE__) {                          \
+			TAL_SAMPLE_CAT(_sample_reg_, __LINE__)()                             \
 			{ GetSamples().push_back({ category, name, what, ticks, build_fn, check_fn }); } \
-		} TLS_SAMPLE_CAT(_sample_reg_inst_, __LINE__);                           \
+		} TAL_SAMPLE_CAT(_sample_reg_inst_, __LINE__);                           \
 	}
 
 // Hilfen fuer Checks
@@ -161,4 +161,4 @@ inline std::string Less(const char *inWhat, double inGot, double inThreshold)
 	return buf;
 }
 
-} // namespace Tls
+} // namespace Talos

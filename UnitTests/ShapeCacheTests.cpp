@@ -3,11 +3,11 @@
 // der "Bake" sind drei Floats. Gemessen wird deshalb, was er dort spart, wo der
 // Bake wirklich etwas kostet: BVH-Bau, Active-Edges, QuickHull.
 #include "TestWorld.h"
-#include "../Tls/Collision/Shape/ShapeSerialization.h"
-#include "../Tls/Collision/Shape/MeshShape.h"
-#include "../Tls/Collision/Shape/HeightFieldShape.h"
-#include "../Tls/Collision/Shape/ConvexHullShape.h"
-#include "../Tls/Collision/Shape/CompoundShape.h"
+#include "../Tal/Collision/Shape/ShapeSerialization.h"
+#include "../Tal/Collision/Shape/MeshShape.h"
+#include "../Tal/Collision/Shape/HeightFieldShape.h"
+#include "../Tal/Collision/Shape/ConvexHullShape.h"
+#include "../Tal/Collision/Shape/CompoundShape.h"
 
 namespace {
 

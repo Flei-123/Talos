@@ -1,7 +1,7 @@
 // §18 S12 — Multithreading vollstaendig
 // Abnahme: Bit-identisch bei 1..16 Threads. >= 5x Speedup auf 8 Kernen.
 #include "TestWorld.h"
-#include "../Tls/Physics/Constraints/BasicConstraints.h"
+#include "../Tal/Physics/Constraints/BasicConstraints.h"
 #include <thread>
 
 namespace {

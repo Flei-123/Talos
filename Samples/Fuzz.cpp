@@ -28,21 +28,21 @@
 //   TICKS=600 ./build/Fuzz 50
 //
 // Rueckgabewert 0 = alles sauber, 1 = mindestens eine Invariante verletzt.
-#include "../Tls/Physics/PhysicsSystem.h"
-#include "../Tls/Physics/Constraints/BasicConstraints.h"
-#include "../Tls/Collision/Shape/ConvexShapes.h"
-#include "../Tls/Collision/Shape/ConvexHullShape.h"
-#include "../Tls/Collision/Shape/CompoundShape.h"
-#include "../Tls/Collision/Shape/DecoratedShape.h"
-#include "../Tls/Collision/Shape/SimpleShapes.h"
-#include "../Tls/Core/Stream.h"
+#include "../Tal/Physics/PhysicsSystem.h"
+#include "../Tal/Physics/Constraints/BasicConstraints.h"
+#include "../Tal/Collision/Shape/ConvexShapes.h"
+#include "../Tal/Collision/Shape/ConvexHullShape.h"
+#include "../Tal/Collision/Shape/CompoundShape.h"
+#include "../Tal/Collision/Shape/DecoratedShape.h"
+#include "../Tal/Collision/Shape/SimpleShapes.h"
+#include "../Tal/Core/Stream.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
 #include <string>
 #include <vector>
 
-using namespace Tls;
+using namespace Talos;
 
 namespace {
 

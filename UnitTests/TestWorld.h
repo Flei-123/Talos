@@ -1,13 +1,13 @@
 // UnitTests/TestWorld.h — gemeinsames Test-Setup (Layer-Filter + World-Helfer)
 #pragma once
 #include "TestFramework.h"
-#include "../Tls/Physics/PhysicsSystem.h"
-#include "../Tls/Collision/Shape/ConvexShapes.h"
-#include "../Tls/Collision/Shape/SimpleShapes.h"
-#include "../Tls/Core/Hash.h"
+#include "../Tal/Physics/PhysicsSystem.h"
+#include "../Tal/Collision/Shape/ConvexShapes.h"
+#include "../Tal/Collision/Shape/SimpleShapes.h"
+#include "../Tal/Core/Hash.h"
 #include <chrono>
 
-using namespace Tls;
+using namespace Talos;
 
 namespace {
 

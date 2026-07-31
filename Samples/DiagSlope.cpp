@@ -1,11 +1,11 @@
 // Diagnose: Kiste auf der schiefen Ebene — Kriechweg gegen Winkel.
-#include "../Tls/Physics/PhysicsSystem.h"
-#include "../Tls/Collision/Shape/ConvexShapes.h"
-#include "../Tls/Collision/Shape/SimpleShapes.h"
+#include "../Tal/Physics/PhysicsSystem.h"
+#include "../Tal/Collision/Shape/ConvexShapes.h"
+#include "../Tal/Collision/Shape/SimpleShapes.h"
 #include <cstdio>
 #include <cstdlib>
 
-using namespace Tls;
+using namespace Talos;
 enum Layers : ObjectLayer { LAYER_STATIC = 0, LAYER_MOVING = 1 };
 class LayerPairFilter final : public ObjectLayerPairFilter {
 public: bool ShouldCollide(ObjectLayer a, ObjectLayer b) const override { return a == LAYER_MOVING || b == LAYER_MOVING; } };

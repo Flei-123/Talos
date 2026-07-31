@@ -1,11 +1,11 @@
 // §18 S0 — Abnahme: SIMD-Pfad = skalarer Pfad bitgenau, 10^6 Zufalls-Mathoperationen
 #include "TestFramework.h"
-#include "../Tls/Math/Math.h"
-#include "../Tls/Core/Hash.h"
-#include "../Tls/Geometry/AABox.h"
+#include "../Tal/Math/Math.h"
+#include "../Tal/Core/Hash.h"
+#include "../Tal/Geometry/AABox.h"
 #include <cmath>
 
-using namespace Tls;
+using namespace Talos;
 
 static Vec3 RandVec(CounterRNG &r) { return Vec3(r.NextFloat(-100.0f, 100.0f), r.NextFloat(-100.0f, 100.0f), r.NextFloat(-100.0f, 100.0f)); }
 static bool BitEqual(float a, float b) { uint32 x, y; std::memcpy(&x,&a,4); std::memcpy(&y,&b,4); return x == y; }
