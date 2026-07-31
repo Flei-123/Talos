@@ -73,6 +73,10 @@ public:
 	virtual Vec3 GetTotalLambdaRotation() const { return Vec3::sZero(); }
 	float GetAppliedImpulseMagnitude() const { return mAppliedImpulse; }
 
+	// §2.4: Gelenke laufen wie Kontakte als WEICHE Constraints. PhysicsSystem setzt
+	// diese Werte vor SetupVelocityConstraint aus mJointHertz/mJointDampingRatio.
+	void SetSolverSoftness(float inHertz, float inZeta) { mSolverHertz = inHertz; mSolverZeta = inZeta; }
+
 	int    mPriority = 0;
 	uint   mNumVelocityStepsOverride = 0;
 	uint   mNumPositionStepsOverride = 0;
@@ -89,6 +93,8 @@ protected:
 	bool  mEnabled = true;
 	bool  mBroken = false;
 	float mAppliedImpulse = 0.0f;
+	float mSolverHertz = 60.0f;
+	float mSolverZeta = 2.0f;
 };
 
 class TwoBodyConstraint : public Constraint

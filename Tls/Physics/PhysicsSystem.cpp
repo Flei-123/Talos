@@ -1,4 +1,5 @@
 #include "PhysicsSystem.h"
+#include "Constraints/ConstraintParts.h"
 #include "Constraints/Constraint.h"
 #include "../Collision/CollisionDispatch.h"
 #include "../Core/Profiler.h"
@@ -13,22 +14,6 @@ void  SetLengthScale(float inScale) { sLengthScale = inScale > 0.0f ? inScale : 
 float GetLengthScale() { return sLengthScale; }
 
 // ---------------------------------------------------------------- Soft-Constraint-Parameter §2.4
-struct SoftParams
-{
-	float mBiasRate = 0.0f, mMassScale = 1.0f, mImpulseScale = 0.0f;
-	static SoftParams sCreate(float inHertz, float inZeta, float inH)
-	{
-		SoftParams p;
-		float omega = 2.0f * cPi * inHertz;
-		float a1 = 2.0f * inZeta + inH * omega;
-		float a2 = inH * omega * a1;
-		float a3 = 1.0f / (1.0f + a2);
-		p.mBiasRate = omega / a1;
-		p.mMassScale = a2 * a3;
-		p.mImpulseScale = a3;
-		return p;
-	}
-};
 
 // ---------------------------------------------------------------- Init / Bodies
 void PhysicsSystem::Init(uint inMaxBodies, ObjectVsBroadPhaseLayerFilter *inObjectVsBroadPhase, ObjectLayerPairFilter *inObjectLayerPair)

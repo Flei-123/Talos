@@ -539,7 +539,13 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 		// 5. Substep-Schleife (§2.3)
 		uint num_sub = Max<uint>(1, mSettings.mNumSubSteps);
 		float h = step_dt / (float)num_sub;
-		for (Ref<Constraint> &c : mConstraints) if (c->IsActive()) c->SetupVelocityConstraint(h);
+		for (Ref<Constraint> &c : mConstraints)
+			if (c->IsActive())
+			{
+				// §2.4: gleiche Stabilitaetskappe wie bei Kontakten (Feder <= 1/4 Substep-Rate)
+				c->SetSolverSoftness(Min(mSettings.mJointHertz, 0.25f / Max(h, 1.0e-6f)), mSettings.mJointDampingRatio);
+				c->SetupVelocityConstraint(h);
+			}
 		for (uint sub = 0; sub < num_sub; ++sub)
 		{
 			IntegrateVelocities(h);                                   // a

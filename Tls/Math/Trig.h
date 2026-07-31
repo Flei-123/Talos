@@ -8,6 +8,7 @@
 namespace Tls {
 
 static constexpr float cPi        = 3.14159265358979323846f;
+static constexpr float cFloatMax  = 3.402823466e+38f;   // FLT_MAX ohne <cfloat>
 static constexpr float cTwoPi     = 6.28318530717958647692f;
 static constexpr float cHalfPi    = 1.57079632679489661923f;
 static constexpr float cQuarterPi = 0.78539816339744830962f;
