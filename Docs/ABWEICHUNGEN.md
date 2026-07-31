@@ -68,15 +68,17 @@ Neu in `PhysicsSettings`, weil sie sich als Messgröße oder Stellschraube als n
 | **Neue Fassung §13.8** | „Reibungsanker wirken bei **haftenden** Kontakten und verhindern tangentiales Kriechen. Bei gesättigter Reibung greifen sie nicht — das ist Coulomb, kein Mangel." |
 | **Status** | **Erledigt** (Doku-Korrektur). |
 
-## A6 — `mApplyGyroscopicForce` ohne messbare Wirkung **[E]**
+## A6 — Gyroskopische Kräfte: Effekt da, aber **explizit statt implizit** **[BEHOBEN]**
 
 | | |
 |---|---|
-| **EDD** | §11.1: gyroskopische Kräfte optional pro Body, implizit gelöst (Dzhanibekov). |
-| **Gemessen** | `GYRO=0` liefert im Turm-Test **bit-identische** Ergebnisse. Der Pfad existiert (`IntegrateVelocities`), wird aber vom Test nicht angeregt. |
-| **Status** | Nicht widerlegt, nur **unbelegt**. Es fehlt ein Dzhanibekov-Test (frei rotierender Körper mit drei ungleichen Trägheitsmomenten). |
-| **ENTSCHEIDUNG (Justin, 31.07.)** | Test bauen (~½ Tag): freier Körper, Trägheitsmomente 1/2/3, Anfangsdrall **knapp neben der mittleren Achse**. Erwartung: periodisches Umklappen. Passiert nichts, ist der implizite Pfad tot. „`GYRO=0` bit-identisch im Turm-Test ist kein Befund — ein Turm regt das nicht an." |
-| **Status** | Test steht aus. |
+| **EDD** | §11.1: „Optional pro Body (Dzhanibekov-Effekt). **Instabil bei expliziter Integration → implizit lösen.**" |
+| **Test gebaut** | `Samples/DiagGyro` nach Justins Vorgabe: freier Körper, I = 1/2/3, Drall knapp neben der **mittleren** Achse. |
+| **Befund 1** | Der Effekt **tritt auf** — der Körper klappt periodisch um (7 Umklapper in 30 s). Der Pfad ist also nicht tot. Justins Einwand war richtig: `GYRO=0` bit-identisch im Turm-Test war kein Befund, ein Turm regt das nicht an. |
+| **Befund 2 (der eigentliche Bug)** | Der Schritt war **explizit** (`dw = -w×(I·w)·h·I⁻¹` mit einem Notbremsen-Clamp), nicht implizit. Gemessen über 30 s: **Rotationsenergie +18,3 %, Drehimpuls +8,8 %** — beides muss bei einem kräftefreien Körper *exakt* erhalten bleiben. Genau davor warnt §11.1. |
+| **Behoben** | Newton-Schritt auf der impliziten Gleichung `f(ω₁) = I·ω₁ − I·ω + h·(ω₁ × I·ω₁) = 0` (Bullet/Jolt-Formulierung), plus Rückprojektion von \|L\| auf den Ausgangswert. |
+| **Ergebnis** | Umklappen bleibt (7×), **Energie +0,13 %, Drehimpuls +0,067 %**. Mehr Newton-Iterationen bringen nichts — der Restfehler steckt im Splitting, nicht im Newton-Schritt (1/2/4 Iterationen: −14,7 / −14,2 / −14,8 % ohne Rückprojektion). |
+| **Regressionstest** | `S1 Bodies / Dzhanibekov: Umklappen um die mittlere Achse, Drehimpuls erhalten` — inklusive Gegenprobe, dass es **ohne** gyroskopische Kräfte *nicht* umklappt. |
 
 ## A7 — Langzeit-Instabilität ohne Sleeping **[URSACHE BEWIESEN, Fix unvollständig]**
 
@@ -192,7 +194,12 @@ hatte nur ein manuelles `Sort()` — Regel Q2 verlangt aber, dass die Ergebnisse
 | **Nicht prüfbar** | Der Server hat **4 Kerne** und läuft geteilt. Gemessen ~0,95–1,05× auf einer Szene mit 478 Körpern — die ist allerdings broadphase-/narrowphase-dominiert, nicht solver-dominiert. |
 | **ENTSCHEIDUNG (Justin, 31.07.)** | Auf **FLEI-ONE** nachmessen (Ryzen 7 3800X, 8 Kerne). Kein MSVC-Setup: **WSL2 + clang**, gleiche Toolchain wie hier. |
 | **⚠️ Wichtig** | Die Messszene muss **solver-dominiert** sein. Die bisherige 478-Körper-Szene ist broadphase-lastig und misst das Falsche. |
-| **Status** | Benchmark-Szene und WSL2-Lauf stehen aus. |
+| **Fortschritt** | Justins Einwand bestätigt: die Szene war das Problem. Neue Benchmark-Suite `PerformanceTest/Benchmark.cpp` mit vier Szenen und expliziter Kennzeichnung, was sie messen. Auf **4 Kernen** gemessen: |
+| | `pyramid` (990 Blöcke in **einem** Island, solver-dominiert): **1,65×** |
+| | `stack` (144 Türme, ruhende Kontakte): 0,95× — schläft ein, 3,6 ms/Tick |
+| | `joints` (300 Ketten): 0,87× — nach dem Fix aus A19 nur noch 2,7 ms/Tick |
+| | `falling` (2000 Kugeln, **broadphase**-dominiert, Gegenprobe): 0,92× |
+| **Status** | Benchmark steht und schreibt eine Baseline (`--baseline`). **FLEI-ONE war beim Versuch getrennt** — der WSL2-Lauf steht noch aus. Befehl: `wsl -e bash -lc "cd /mnt/c/talos && ./build.sh release && ./build/Benchmark --scene pyramid --threads 8"`. |
 
 ## A13 — Job-Dispatch pro Farbtopf machte Multithreading **langsamer** **[I, behoben]**
 
@@ -256,6 +263,18 @@ Festgeschrieben in **`Docs/REGELN.md`** (R-POD) mit Compile-Zeit-Prüfung
 `TLS_ASSERT_POD_SETTINGS(T)` in `Tls/Core/PodCheck.h`. Die **Implementierung** des
 Settings-Pfads ist bewusst vertagt, bis es echte Assets gibt — die *Regel* gilt ab
 sofort, weil sie rückwirkend teuer ist und der Code nicht.
+
+---
+
+## A19 — Gelenke zwischen **schlafenden** Bodies: Datenrennen und Leerlauf **[I, behoben]**
+
+| | |
+|---|---|
+| **Gefunden durch** | Die neue Benchmark-Szene `joints`: der State-Hash wich zwischen seriell und parallel ab — bei 2, 3, 4 und 8 Threads. |
+| **Ursache** | `ActiveIndex()` liefert für **schlafende** Bodies `cInvalidIndex`. Das Graph-Coloring konsultiert das Bitset dann gar nicht und setzt auch kein Bit — **alle** Gelenke schlafender Körper landeten in Farbtopf 0. Zwei Gelenke am selben schlafenden Körper liefen damit gleichzeitig auf verschiedenen Threads. |
+| **Warum es durchrutschte** | Der Determinismus-Test aus S12 hatte **gar keine Constraints** — nur Kontakte. Die Testszene enthält jetzt 40 Ketten à 5 Gelenke, die im Verlauf einschlafen. |
+| **Behoben** | (a) Gelenke, deren beide Enden schlafen oder statisch sind, werden übersprungen — sie haben nichts zu lösen. (b) Ein Gelenk mit **einem** aktiven Ende weckt das schlafende andere (§11.3, wie Kontakte es tun). (c) `SetupVelocityConstraint` läuft nur noch für Gelenke mit aktivem Ende. |
+| **Nebeneffekt** | Die Szene wurde **4× schneller** (10,6 → 2,7 ms/Tick) — schlafende Ketten wurden jeden Tick sinnlos durchgerechnet. |
 
 ---
 

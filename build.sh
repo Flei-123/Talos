@@ -74,8 +74,8 @@ for p in $PIDS; do wait "$p" || FAIL=1; done
 $CXX $COMMON $ARCH $FLAGS $OBJS -o $OUT/test_talos -pthread
 echo "-> $OUT/test_talos"
 
-# Samples
-for s in Samples/*.cpp; do
+# Samples + PerformanceTest
+for s in Samples/*.cpp PerformanceTest/*.cpp; do
   [ -e "$s" ] || continue
   name=$(basename "$s" .cpp)
   LIB_OBJS=$(echo $OBJS | tr ' ' '\n' | grep -v 'UnitTests_' | tr '\n' ' ')

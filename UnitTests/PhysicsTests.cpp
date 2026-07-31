@@ -350,3 +350,68 @@ TEST_CASE("S3 Narrowphase", "Warm-Start: ruhender Stapel verliert keine Feature-
 	std::printf("\n      10 Bloecke, 600 Ticks: %u Treffer, %u Fehlschlaege (%.3f %%), %u gerettet, max %u/Tick ",
 		matches, misses, 100.0 * miss_rate, recovered, worst_tick);
 }
+
+// A6 / §11.1: Gyroskopische Kraefte (Dzhanibekov). Freier Koerper, Traegheits-
+// momente 1/2/3, Anfangsdrall knapp neben der MITTLEREN Achse. Die Rotation um
+// die mittlere Hauptachse ist instabil -> periodisches Umklappen.
+// Gleichzeitig muessen Drehimpuls und Rotationsenergie erhalten bleiben.
+TEST_CASE("S1 Bodies", "Dzhanibekov: Umklappen um die mittlere Achse, Drehimpuls erhalten")
+{
+	auto Run = [](bool inGyro, int &outFlips, float &outEnergyErr, float &outMomentumErr)
+	{
+		World w(16);
+		w.mSystem.SetGravity(Vec3::sZero());
+		w.mSystem.GetPhysicsSettings().mAllowSleeping = false;
+		w.mSystem.GetPhysicsSettings().mApplyGyroscopicForce = inGyro;
+		BodyCreationSettings s(new BoxShape(Vec3(0.5f, 0.5f, 0.5f)), RVec3(0, 0, 0), Quat::sIdentity(),
+		                       EMotionType::Dynamic, LAYER_MOVING);
+		s.mLinearDamping = 0.0f; s.mAngularDamping = 0.0f; s.mAllowSleeping = false;
+		s.mApplyGyroscopicForce = inGyro;
+		s.mMaxAngularVelocity = 1000.0f;
+		BodyID id = w.mSystem.CreateAndAddBody(s);
+		Body *b = w.mSystem.TryGetBody(id);
+		MotionProperties *mp = b->GetMotionProperties();
+		mp->mInvMass = 1.0f;
+		mp->mInvInertiaDiagonal = Vec3(1.0f, 0.5f, 1.0f / 3.0f);      // I = 1 / 2 / 3
+		mp->mInertiaRotation = Quat::sIdentity();
+		b->SetAngularVelocity(Vec3(0.02f, 5.0f, 0.02f));
+
+		Vec3 inertia(1.0f, 2.0f, 3.0f);
+		auto Local = [&]() { return b->GetRotation().InverseRotate(b->GetAngularVelocity()); };
+		Vec3 w0 = Local();
+		float e0 = 0.5f * w0.Dot(w0 * inertia), l0 = (w0 * inertia).Length();
+
+		outFlips = 0;
+		float sign = 0.0f;
+		for (int t = 0; t < 1800; ++t)                                 // 30 s
+		{
+			w.Step(1);
+			b = w.mSystem.TryGetBody(id);
+			Vec3 wl = Local();
+			if (Abs(wl.y) > 2.5f)
+			{
+				float sg = wl.y > 0.0f ? 1.0f : -1.0f;
+				if (sign != 0.0f && sg != sign) ++outFlips;
+				sign = sg;
+			}
+		}
+		Vec3 wn = Local();
+		float e1 = 0.5f * wn.Dot(wn * inertia), l1 = (wn * inertia).Length();
+		outEnergyErr = e1 / e0 - 1.0f;
+		outMomentumErr = l1 / l0 - 1.0f;
+	};
+
+	int flips_on = 0, flips_off = 0;
+	float e_on = 0, l_on = 0, e_off = 0, l_off = 0;
+	Run(true, flips_on, e_on, l_on);
+	Run(false, flips_off, e_off, l_off);
+
+	CHECK_MSG(flips_on >= 3, "mit gyroskopischen Kraeften muss der Koerper periodisch umklappen");
+	CHECK_MSG(flips_off == 0, "ohne sie darf er es NICHT — sonst misst der Test etwas anderes");
+	// §11.1 implizit geloest: beides muss erhalten bleiben. Der vorherige EXPLIZITE
+	// Schritt lieferte hier +18.3 % Energie und +8.8 % Drehimpuls.
+	CHECK_MSG(Abs(l_on) < 0.01f, "der Drehimpuls eines kraeftefreien Koerpers muss erhalten bleiben");
+	CHECK_MSG(Abs(e_on) < 0.02f, "die Rotationsenergie muss erhalten bleiben");
+	std::printf("\n      Gyro an: %d Umklapper, Energie %+.3f %%, Drehimpuls %+.3f %% | Gyro aus: %d Umklapper ",
+		flips_on, 100.0 * e_on, 100.0 * l_on, flips_off);
+}

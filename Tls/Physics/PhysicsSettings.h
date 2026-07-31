@@ -82,6 +82,11 @@ struct PhysicsSettings
 
 	// --- Gyroskopische Kraefte §11.1
 	bool  mApplyGyroscopicForce = true;
+	// Newton-Schritte auf der IMPLIZITEN Gleichung. 1 = Bullet-Standard.
+	uint  mNumGyroscopicIterations = 1;   // mehr bringt nichts: der Fehler steckt im Splitting, nicht im Newton-Schritt
+	// Drehimpulsbetrag nach dem Schritt exakt zurueckprojizieren (kraeftefreier
+	// Koerper: |L| ist eine Erhaltungsgroesse, kein Naeherungswert).
+	bool  mConserveAngularMomentum = true;
 
 	// --- Constraint-Warm-Start
 	float mMinVelocityForRestitution = 1.0f;

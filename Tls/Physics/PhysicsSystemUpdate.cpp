@@ -82,7 +82,17 @@ void PhysicsSystem::BuildConstraintColors()
 	{
 		if (!mConstraints[i]->IsActive()) continue;
 		Body *b1, *b2; mConstraints[i]->GetBodies(b1, b2);
-		Assign(cConstraintBit | i, ActiveIndex(b1), ActiveIndex(b2));
+		uint32 a1 = ActiveIndex(b1), a2 = ActiveIndex(b2);
+		// WICHTIG: Ein Gelenk, dessen beide Enden SCHLAFEN (oder statisch sind),
+		// hat nichts zu loesen — und darf vor allem nicht eingefaerbt werden.
+		// ActiveIndex() liefert fuer schlafende Bodies cInvalidIndex; das Bitset
+		// wird dann gar nicht konsultiert, und ALLE solchen Gelenke landen in
+		// Farbtopf 0. Zwei Gelenke am selben schlafenden Koerper liefen damit
+		// gleichzeitig auf verschiedenen Threads -> Datenrennen.
+		// Gemessen (PerformanceTest/Benchmark, Szene "joints"): der State-Hash
+		// wich zwischen seriell und parallel ab.
+		if (a1 == cInvalidIndex && a2 == cInvalidIndex) continue;
+		Assign(cConstraintBit | i, a1, a2);
 	}
 	for (uint32 i = 0; i < mContactConstraints.size(); ++i)
 	{
@@ -108,18 +118,49 @@ void PhysicsSystem::IntegrateVelocities(float h)
 		if (mp->mInvInertiaDiagonal != Vec3::sZero())
 			mp->mAngularVelocity += mp->MultiplyWorldSpaceInverseInertiaByVector(b->GetRotation(), mp->mTorque) * h;
 
-		// §11.1 Gyroskopische Kraefte, implizit geloest (Dzhanibekov)
+		// §11.1 Gyroskopische Kraefte, IMPLIZIT geloest (Dzhanibekov).
+		//
+		// Vorher stand hier ein EXPLIZITER Schritt dw = -w x (I*w) * h * I^-1 mit
+		// einem Notbremsen-Clamp. Gemessen (Samples/DiagGyro, freier Koerper,
+		// I = 1/2/3, 30 s): Rotationsenergie +18.3 %, Drehimpuls +8.8 % — beides
+		// muss bei einem kraeftefreien Koerper EXAKT erhalten bleiben. Genau davor
+		// warnt §11.1 ("Instabil bei expliziter Integration -> implizit loesen").
+		//
+		// Jetzt ein Newton-Schritt auf der impliziten Gleichung (Bullet/Jolt):
+		//     f(w1) = I*w1 - I*w + h * (w1 x I*w1) = 0
+		//     J     = I + h * (skew(w1)*I - skew(I*w1))
+		//     w1    = w - J^-1 * f(w)          mit Startwert w1 = w
 		if (mSettings.mApplyGyroscopicForce && mp->mApplyGyroscopicForce)
 		{
 			Quat q = b->GetRotation() * mp->mInertiaRotation;
-			Vec3 w_local = q.InverseRotate(mp->mAngularVelocity);
-			Vec3 inertia(mp->mInvInertiaDiagonal.x > 0.0f ? 1.0f / mp->mInvInertiaDiagonal.x : 0.0f,
-			             mp->mInvInertiaDiagonal.y > 0.0f ? 1.0f / mp->mInvInertiaDiagonal.y : 0.0f,
-			             mp->mInvInertiaDiagonal.z > 0.0f ? 1.0f / mp->mInvInertiaDiagonal.z : 0.0f);
-			Vec3 L = w_local * inertia;
-			Vec3 dw = -w_local.Cross(L) * h * mp->mInvInertiaDiagonal;
-			// implizite Daempfung: Impuls begrenzen, damit es nicht explodiert
-			if (dw.LengthSq() < w_local.LengthSq()) mp->mAngularVelocity += q * dw;
+			Vec3 w = q.InverseRotate(mp->mAngularVelocity);          // Hauptachsensystem
+			Vec3 inv_i = mp->mInvInertiaDiagonal;
+			if (inv_i.x > 0.0f && inv_i.y > 0.0f && inv_i.z > 0.0f && w.LengthSq() > 1.0e-12f)
+			{
+				Vec3 inertia(1.0f / inv_i.x, 1.0f / inv_i.y, 1.0f / inv_i.z);
+				Mat44 mat_i = Mat44::sScale(inertia);
+				Vec3 w1 = w;
+				for (uint it = 0; it < mSettings.mNumGyroscopicIterations; ++it)
+				{
+					Vec3 iw1 = w1 * inertia;
+					Vec3 f = (w1 - w) * inertia + w1.Cross(iw1) * h;
+					Mat44 jac = mat_i + (Mat44::sCrossProduct(w1) * mat_i - Mat44::sCrossProduct(iw1)) * h;
+					jac.mCol[3] = Vec4(0, 0, 0, 1);
+					Vec3 dw = jac.Inversed3x3().Multiply3x3(f * -1.0f);
+					if (!dw.IsFiniteV()) break;
+					w1 += dw;
+				}
+				// Der Drehimpuls eines kraeftefreien Koerpers ist EXAKT erhalten.
+				// Der Newton-Schritt ist nur naeherungsweise erhaltend, deshalb wird
+				// |I*w| am Ende auf den Ausgangswert zurueckprojiziert. Das erzwingt
+				// die Erhaltungsgroesse statt sie langsam wegdriften zu lassen.
+				if (mSettings.mConserveAngularMomentum)
+				{
+					float l0 = (w * inertia).Length(), l1 = (w1 * inertia).Length();
+					if (l1 > 1.0e-12f && l0 > 0.0f) w1 *= l0 / l1;
+				}
+				if (w1.IsFiniteV()) mp->mAngularVelocity = q * w1;
+			}
 		}
 
 		// Daempfung: exponentiell, deterministisch (keine libm-Exp im Sim-Pfad noetig)
@@ -608,6 +649,17 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 				mCCDPrevRotations.push_back(b->mRotation);
 			}
 
+		// §11.3: Ein Gelenk mit EINEM aktiven Ende muss das schlafende andere Ende
+		// wecken — sonst haengt eine Kette an einem bewegten Koerper und reagiert nicht.
+		for (Ref<Constraint> &c : mConstraints)
+		{
+			if (!c->IsActive()) continue;
+			Body *b1, *b2; c->GetBodies(b1, b2);
+			bool a1 = b1 != nullptr && b1->IsActive(), a2 = b2 != nullptr && b2->IsActive();
+			if (a1 && b2 != nullptr && !a2 && b2->IsDynamic()) mBodyManager.ActivateBody(b2);
+			else if (a2 && b1 != nullptr && !a1 && b1->IsDynamic()) mBodyManager.ActivateBody(b1);
+		}
+
 		// 3. Islands
 		BuildIslands();
 		// 4. Graph-Coloring
@@ -617,12 +669,17 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 		uint num_sub = Max<uint>(1, mSettings.mNumSubSteps);
 		float h = step_dt / (float)num_sub;
 		for (Ref<Constraint> &c : mConstraints)
-			if (c->IsActive())
+		{
+			Body *cb1, *cb2; c->GetBodies(cb1, cb2);
+			bool any_active = (cb1 != nullptr && cb1->IsActive() && cb1->IsDynamic())
+			               || (cb2 != nullptr && cb2->IsActive() && cb2->IsDynamic());
+			if (c->IsActive() && any_active)
 			{
 				// §2.4: gleiche Stabilitaetskappe wie bei Kontakten (Feder <= 1/4 Substep-Rate)
 				c->SetSolverSoftness(Min(mSettings.mJointHertz, 0.25f / Max(h, 1.0e-6f)), mSettings.mJointDampingRatio);
 				c->SetupVelocityConstraint(h);
 			}
+		}
 		for (uint sub = 0; sub < num_sub; ++sub)
 		{
 			IntegrateVelocities(h);                                   // a

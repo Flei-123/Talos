@@ -1,6 +1,7 @@
 // §18 S12 — Multithreading vollstaendig
 // Abnahme: Bit-identisch bei 1..16 Threads. >= 5x Speedup auf 8 Kernen.
 #include "TestWorld.h"
+#include "../Tls/Physics/Constraints/BasicConstraints.h"
 #include <thread>
 
 namespace {
@@ -11,7 +12,7 @@ uint64 RunScene(JobSystem &inJobs, uint inTicks, double *outMsPerTick = nullptr)
 {
 	LayerPairFilter lf; BPFilter bf;
 	PhysicsSystem sys;
-	sys.Init(4096, &bf, &lf);
+	sys.Init(8192, &bf, &lf);
 	TempAllocatorImpl temp(32 * 1024 * 1024);
 
 	BodyCreationSettings g(new BoxShape(Vec3(60.0f, 0.5f, 60.0f)), RVec3(0, -0.5f, 0), Quat::sIdentity(),
@@ -40,6 +41,31 @@ uint64 RunScene(JobSystem &inJobs, uint inTicks, double *outMsPerTick = nullptr)
 		sys.CreateAndAddBody(s);
 	}
 
+	// GELENKE gehoerten unbedingt in diese Szene: der Determinismus-Test hatte
+	// vorher gar keine Constraints. Genau dort steckte ein Datenrennen — Gelenke
+	// zwischen SCHLAFENDEN Bodies bekamen alle cInvalidIndex, landeten damit im
+	// selben Farbtopf und liefen gleichzeitig auf mehreren Threads.
+	for (int c = 0; c < 40; ++c)
+	{
+		BodyCreationSettings as(new BoxShape(Vec3(0.05f, 0.05f, 0.05f)), RVec3(c * 1.5f - 30.0f, 12, 12),
+		                        Quat::sIdentity(), EMotionType::Static, LAYER_STATIC);
+		as.mIsSensor = true;
+		Body *prev = sys.TryGetBody(sys.CreateAndAddBody(as, false));
+		for (int i = 0; i < 5; ++i)
+		{
+			BodyCreationSettings bs(new BoxShape(Vec3(0.2f, 0.2f, 0.2f)),
+			                        RVec3(c * 1.5f - 30.0f, 12.0f - (i + 1) * 0.5f, 12), Quat::sIdentity(),
+			                        EMotionType::Dynamic, LAYER_MOVING);
+			bs.mLinearDamping = 0.0f; bs.mAngularDamping = 0.0f;
+			Body *cur = sys.TryGetBody(sys.CreateAndAddBody(bs));
+			PointConstraintSettings ps;
+			ps.mSpace = EConstraintSpace::WorldSpace;
+			ps.mPoint1 = ps.mPoint2 = RVec3(c * 1.5f - 30.0f, 12.0f - i * 0.5f, 12);
+			sys.AddConstraint(new PointConstraint(*prev, *cur, ps));
+			prev = cur;
+		}
+	}
+
 	auto t0 = std::chrono::steady_clock::now();
 	for (uint t = 0; t < inTicks; ++t) sys.Update(1.0f / 60.0f, 1, &temp, &inJobs);
 	auto t1 = std::chrono::steady_clock::now();
@@ -52,7 +78,7 @@ uint64 RunScene(JobSystem &inJobs, uint inTicks, double *outMsPerTick = nullptr)
 // ---------------------------------------------------------------- Abnahme S12 (a)
 TEST_CASE("S12 Threads", "Bit-identisch bei 1..16 Threads (Z1)")
 {
-	const uint ticks = 120;
+	const uint ticks = 300;      // lang genug, dass Teile der Szene einschlafen
 	uint64 ref;
 	{
 		JobSystemSingleThreaded jobs;

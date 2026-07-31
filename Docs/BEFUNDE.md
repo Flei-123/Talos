@@ -101,6 +101,10 @@ Fix: `mTangentMassMode = 1` → `m_t1 = m_t2 = min(m_t1, m_t2)`.
 
 Abgesichert durch `S5 Reibung / Gemessener kritischer Winkel == atan(mu) auf 0.2 Grad`.
 
+> **Verhältnis zum EDD:** §18 S5 fordert ±0,1°. Erreicht sind **±0,06°**.
+> Entscheidung Justin (31.07.): Das **EDD-Kriterium bleibt bei ±0,1°** —
+> Übererfüllung wird nicht zur Vorgabe gemacht. Der Messwert steht hier.
+
 ### Widerlegte Hypothesen (gemessen, verworfen)
 - **Gauss-Seidel statt Jacobi in Normalenrichtung**: seitliches Wegknicken sofort.
 - **Jacobi-Reibung**: kritischer Winkel −1.62° statt −0.81°.
