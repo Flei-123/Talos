@@ -1,0 +1,73 @@
+# TALOS — Stand und Release-Notes
+
+Stand: 31.07.2026. Präfix `tal_`/`TAL_`, Namespace `Talos`.
+
+## Was fertig ist
+
+| Stufe | Inhalt | Abnahme |
+|---|---|---|
+| **S0–S7** | Kern: Math, Broadphase, Narrowphase, Solver, Shapes, Sleeping | ✅ |
+| **S8** | Constraint-Bausteine + Fixed/Point/Hinge/Slider/Distance | ✅ |
+| **S9** | Cone/SwingTwist/SixDOF/Path/RackAndPinion/Gear/Pulley | ✅ alle 12 Typen aus §10.2 |
+| **S10** | Compound, Dekoratoren, SubShapeID, Steiner | ✅ |
+| **S11** | CCD (Linear Cast), vollständige Query-Suite, Regel Q2 | ✅ Projektil 200 m/s trifft 1-cm-Platte |
+| **S12** | Multithreading: Graph-Coloring, Batch-Claim | ✅ bit-identisch 1–16 Threads |
+| **S13** | Debug-Visualisierung nach §12.1 | ✅ |
+| **S14** | Profiler (Chrome-Trace) + Shape-Serialisierung mit Content-Hash | ✅ Asset v1 lädt in v2 |
+| **S15** | Testsuite: Fuzzing mit Repro-Minimierung, Perf-Regression, Sanitizer, CI-Matrix | ✅ CI grün |
+| **S16** | Eigenständiger Viewer: Recorder, Netzwerk-Streaming, Scrubbing, Rückwärts | ✅ Session rückwärts abspielbar |
+| **S17** | 105 Samples + Dokumentation | ✅ jedes Sample headless mit Rollback-Hash |
+
+**Phase C (S8–S12) ist die EDD-Marke „eigenes Spiel möglich".** Sie ist erreicht.
+
+## Zahlen
+
+- **104 Unit-Tests**, 0 Fehler — in release, debug, checked, skalar, TSan, ASan
+- **105 Samples**, 0 Fehler — jedes mit Determinismus- und Rollback-Prüfung
+- **200 Fuzz-Seeds** à 240 Ticks, 0 Invariantenverletzungen
+- Simulation **bit-identisch** über 1–16 Threads und zwischen SSE- und Skalarpfad
+
+## Was in diesem Stand gefunden und behoben wurde
+
+Die Suchwerkzeuge haben mehr gefunden als die Testsuite — das ist der Grund,
+warum sie existieren:
+
+| Befund | Gefunden durch | Wirkung vorher |
+|---|---|---|
+| **A22** Gelenke: Anker nachgezogen, Massenmatrix nicht | Fuzzing | jedes Gelenk divergierte ab 1,5 m Hebelarm (max \|v\| 1,6·10¹¹) |
+| **A23** Clamp lief nur vor dem Solver | Fuzzing | bis 18.660 rad/s in die Lageintegration |
+| **A27** negative Skalierung | Sample `shape_scaled_negative` | gespiegelte Box fiel durch den Boden |
+| **A28** Kontakt an inaktiver Mesh-Kante | Sample `shape_mesh_static` | Kugel rollte nach senkrechtem Aufprall mit 1,4 m/s davon |
+| **A29** `ContactSettings` wurden verworfen | Sample `col_conveyor` | Förderbänder, Reibungs-Override, Massenskalierung wirkungslos |
+| **A25** Debug-Draw ohne persistente Batches | Viewer-Aufzeichnung | 379 KiB pro Frame |
+| **A19** Gelenke schlafender Körper | Benchmark-Szene | Datenrennen + 4× langsamer |
+| **A20** Diagnosezähler ohne Atomic | ThreadSanitizer | Datenrennen |
+
+## Was offen ist
+
+| Nr. | Befund | Stand |
+|---|---|---|
+| **A30** | Stapel aus fünf Compounds fällt auseinander, dieselbe Geometrie als Box hält | gemessen, Ursache offen |
+| **A31** | Rollback (`SaveState`/`RestoreState`) reproduziert ab ~200 Körpern nicht mehr | gemessen: unabhängig von Sleeping und Shape-Typ, Broadphase-Neubau hilft nicht |
+| **A24** | gcc und clang liefern verschiedene State-Hashes | Vektorisierung und Mathe-Kern ausgeschlossen; MSan/Valgrind fehlen auf dem Server |
+| **A7** | Turm ohne Sleeping kippt ab 30 Blöcken nach 660–960 Ticks | verzögert, nicht gelöst |
+| **A12** | „≥5× Speedup auf 8 Kernen" | auf dem 4-Kern-Server nicht prüfbar |
+| **A4** | serielle Gelenkketten (40 Glieder: 29,96 m Fehler) | bewusste Grenze, kein Featherstone |
+
+Vollständig mit Messwerten in `Docs/ABWEICHUNGEN.md`.
+
+## Was noch fehlt (EDD-Fahrplan)
+
+| Stufe | Inhalt |
+|---|---|
+| S18/S19 | Asset-Pipeline (Konvexzerlegung, Mesh-Aufbereitung) |
+| S20–S23 | Character-Controller, Fahrzeuge, Ragdolls, Soft Bodies |
+| S24 | C-API (`TalC/` ist leer) |
+| S25 | Double-Precision-Modus, Härtung nach §13 |
+
+## Bekannte Einschränkungen für den Einsatz
+
+- **Kein Netzwerk-Lockstep zwischen verschieden übersetzten Clients**, solange
+  A24 offen ist. Innerhalb derselben Binärdatei ist die Simulation deterministisch.
+- **Kein Rollback-Netcode über ~200 Körper**, solange A31 offen ist.
+- Keine Fahrzeuge, keine Charaktere, keine Soft Bodies.

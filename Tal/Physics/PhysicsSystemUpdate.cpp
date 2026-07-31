@@ -484,8 +484,10 @@ void PhysicsSystem::DispatchDeferredEvents()
 		ContactSettings settings;
 		settings.mCombinedFriction = Sqrt(b1->GetFriction() * b2->GetFriction());
 		settings.mCombinedRestitution = Max(b1->GetRestitution(), b2->GetRestitution());
-		if (e.mType == 0) mContactListener->OnContactAdded(*b1, *b2, mManifolds[e.mManifoldIndex], settings);
-		else mContactListener->OnContactPersisted(*b1, *b2, mManifolds[e.mManifoldIndex], settings);
+		// A29: Added/Persisted werden bereits beim Aufbau der Constraints
+		// gemeldet — dort kann der Listener die ContactSettings noch WIRKSAM
+		// veraendern. Hier bleibt nur, was echt nachtraeglich ist: Removed.
+		(void)settings; (void)b1; (void)b2;
 	}
 	mEvents.clear();
 }
@@ -634,6 +636,46 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 			{
 				mEvents.push_back({ 0, key, mi });
 			}
+			// §11.3 ContactSettings: Der Listener darf Reibung, Restitution,
+			// Oberflaechengeschwindigkeit (Foerderbaender) und Massenskalierung
+			// pro Kontakt ueberschreiben. Vorher wurde ihm ein frisch angelegtes
+			// ContactSettings gereicht, das danach WEGGEWORFEN wurde — die ganze
+			// Schnittstelle war wirkungslos (A29). Der Aufruf steht hier, weil
+			// diese Schleife seriell und nach Manifold-Key sortiert laeuft: die
+			// Reihenfolge ist damit deterministisch (Regel D1) und der Solver hat
+			// noch nicht begonnen.
+			if (mContactListener != nullptr)
+			{
+				ContactSettings settings;
+				settings.mCombinedFriction = c.mFriction.mStaticFriction;
+				settings.mCombinedRestitution = c.mRestitution;
+				settings.mFriction = c.mFriction;
+				settings.mIsSensor = c.mIsSensor;
+				if (found) mContactListener->OnContactPersisted(*b1, *b2, m, settings);
+				else mContactListener->OnContactAdded(*b1, *b2, m, settings);
+				// Zurueckschreiben. mFriction (das vollstaendige Paar) hat Vorrang,
+				// wenn es der Listener veraendert hat; sonst gilt mCombinedFriction.
+				if (settings.mFriction.mStaticFriction != c.mFriction.mStaticFriction
+				    || settings.mFriction.mKineticFriction != c.mFriction.mKineticFriction)
+					c.mFriction = settings.mFriction;
+				else if (settings.mCombinedFriction != c.mFriction.mStaticFriction)
+				{
+					c.mFriction.mStaticFriction = settings.mCombinedFriction;
+					c.mFriction.mKineticFriction = settings.mCombinedFriction;
+				}
+				c.mRestitution = settings.mCombinedRestitution;
+				c.mSurfaceVelocity = settings.mRelativeLinearSurfaceVelocity;
+				c.mInvMassScale1 = settings.mInvMassScale1;
+				c.mInvMassScale2 = settings.mInvMassScale2;
+				c.mInvInertiaScale1 = settings.mInvInertiaScale1;
+				c.mInvInertiaScale2 = settings.mInvInertiaScale2;
+				c.mIsSensor = settings.mIsSensor;
+				// Die Massenskalierung geht in die effektiven Massen ein, also
+				// muessen die Constraint-Eigenschaften danach neu gerechnet werden.
+				c.mSettingsFromListener = true;
+				PrepareContactConstraint(c, m, step_dt);
+			}
+
 			c.mCacheIndex = (uint32)mContactCache.size();
 			mContactCache.push_back(cache);
 			mContactConstraints.push_back(c);

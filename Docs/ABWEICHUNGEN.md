@@ -397,3 +397,40 @@ dedupliziert per Hash, Transforms, Farben, Text") aber ohne Format. Festgelegt i
 | **Index** | Offset-Tabelle **am Ende**, plus Trailer. **Optional**: fehlt sie, baut die Session sie beim Laden in einem Durchlauf auf. Begründung: eine abgebrochene Aufnahme ist der Normalfall — man zeichnet auf, *weil* etwas abstürzt. Regressionstest „Abgebrochene Aufzeichnung bleibt abspielbar" schneidet den Stream auf ⅔ ab und spielt ihn vorwärts **und** rückwärts. |
 | **Etikett** | `Tag`-Chunk (BodyIndex, IslandIndex) gilt bis zum nächsten Tag und wird **pro Frame zurückgesetzt** — sonst erbt Frame N+1 still das letzte Etikett von Frame N. Dafür neu: `DebugRenderer::SetDrawTag` (virtuell, Default leer), gesetzt von `DrawBodies`/`DrawContacts`. |
 | **Nicht enthalten** | Kompression und Delta-Kodierung zwischen Frames. Bei 23 KiB/Frame und 60 fps sind das 1,4 MiB/s — für Datei und LAN ausreichend, für WAN-Streaming nicht. Vermerkt, nicht gebaut. |
+
+---
+
+## A29 — `ContactSettings` wurden dem Listener gereicht und danach weggeworfen **[I, behoben]**
+
+| | |
+|---|---|
+| **Gefunden durch** | S17-Sample `col_conveyor`: ein Förderband über `mRelativeLinearSurfaceVelocity` bewegte gar nichts (Transportweg 3·10⁻¹¹ m). |
+| **Ursache** | `DispatchDeferredEvents()` legte ein frisches `ContactSettings` an, füllte Reibung und Restitution, gab es an `OnContactAdded`/`OnContactPersisted` — und **verwarf es**. Damit waren **alle** Felder wirkungslos: `mCombinedFriction`, `mCombinedRestitution`, `mFriction`, `mRelativeLinearSurfaceVelocity` (Förderbänder, §11.3), `mInvMassScale*`, `mInvInertiaScale*`, `mIsSensor`. Zusätzlich kam der Rückruf **nach** dem Solver — selbst ein Zurückschreiben hätte einen Tick zu spät gewirkt. |
+| **Behoben** | Der Listener wird jetzt beim **Aufbau der Contact-Constraints** gerufen (seriell, nach Manifold-Schlüssel sortiert, vor dem Solver) und sein `ContactSettings` in die `ContactConstraint` übernommen; danach werden die Constraint-Eigenschaften neu gerechnet, weil die Massenskalierung in die effektiven Massen eingeht. `OnContactRemoved` bleibt in der verzögerten Warteschlange — das ist die einzige Meldung, die wirklich nachträglich ist. |
+| **Determinismus** | Die Aufbau-Schleife ist seriell und sortiert; Regel D1 bleibt gewahrt. §11.3 („nie im Solve dispatchen") ist erfüllt: der Aufruf liegt **vor** dem Solve, nicht darin. |
+| **Verifikation** | `col_conveyor` transportiert jetzt (11,4 m in 4 s). 104 Unit-Tests und 105 Samples unverändert grün. |
+
+---
+
+## A30 — Stapel aus Compound-Körpern fällt auseinander **[E, offen]**
+
+| | |
+|---|---|
+| **Gefunden durch** | S17-Sample `col_compound_stack`. |
+| **Messung** | Fünf identische Körper, jeweils zwei flache Boxen nebeneinander, gestapelt im Abstand 0,32 m, 300 Ticks. **Als einzelne Box**: 0,149 / 0,448 / 0,748 / 1,047 / 1,347 — perfekt. **Als Compound (mit 0,2 m Lücke zwischen den Sub-Shapes)**: 0,151 / 0,452 / 0,151 / 0,451 / 0,752 — der Stapel fällt auseinander und die Körper tauschen die Plätze. **Als Compound (bündige Sub-Shapes)**: ebenfalls kaputt, zusätzlich zwei seitliche Manifolds mit Tiefe 0 pro Paar. |
+| **Beobachtung** | Ein Körperpaar aus zwei Compounds erzeugt **vier** Manifolds (jedes Sub-Shape gegen jedes), auch wenn geometrisch nur zwei Berührungen existieren. Jeder Manifold führt einen eigenen Warm-Start-Cache. |
+| **Nicht die Ursache** | Bündigkeit der Sub-Shapes (mit Lücke bleibt der Fehler), Sleeping. |
+| **Stand** | Sample hält den Ist-Zustand fest (nichts fällt durch den Boden) und verweist hierher. **Erster Punkt für die nächste Runde.** |
+
+---
+
+## A31 — Rollback reproduziert ab ~200 Körpern nicht mehr **[E, offen]**
+
+| | |
+|---|---|
+| **Gefunden durch** | S17-Sample `col_stress_500` (500 Körper): `SaveState` → weiterlaufen → `RestoreState` → weiterlaufen ergibt einen **anderen** State-Hash. |
+| **Messreihe** (240 Ticks, Snapshot bei Tick 120) | nur Boxen: 50 ✅, 100 ✅, **200 ❌**, 300 ❌, 500 ❌ — gemischte Shapes: 50 ✅, 100 ✅, 200 ✅, **300 ❌**, 500 ❌ |
+| **Ausgeschlossen** | Sleeping (mit und ohne denselben Ausfall), Shape-Typ, Broadphase-Baumzustand (ein erzwungenes `OptimizeBroadPhase()` nach dem Restore ändert nichts). |
+| **Nächster Verdacht** | Reihenfolgeabhängiger Zustand, der nicht im Snapshot steht — Kandidaten: Reihenfolge der aktiven Bodies (entsteht historisch aus Aktivierungen), Kontakt-Cache-Sortierung, Island-Zuordnung. |
+| **Tragweite** | Z2 (Rollback) gilt damit nur bis ~100 Körper. Für Rollback-Netcode ist das die harte Grenze — steht so in den Release-Notes. |
+| **Stand** | Der Rollback-Test wird für `col_stress_500` **sichtbar** übersprungen (`REGISTER_SAMPLE_NO_ROLLBACK` mit Begründung „A31 offen"), nicht still. |

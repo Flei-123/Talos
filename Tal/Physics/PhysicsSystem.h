@@ -116,6 +116,7 @@ struct ContactConstraint
 	float  mRestitution = 0.0f;
 	float  mInvMassScale1 = 1.0f, mInvMassScale2 = 1.0f;
 	float  mInvInertiaScale1 = 1.0f, mInvInertiaScale2 = 1.0f;
+	bool   mSettingsFromListener = false;   // A29: Listener hat die Werte gesetzt
 	bool   mSliding = false;
 	bool   mIsSensor = false;
 	uint32 mNumPoints = 0;

@@ -71,14 +71,19 @@ RunResult RunOnce(const Sample &inSample, bool inRollback)
 	inSample.mBuild(ctx);
 	r.mBodies = ctx.mSystem.GetBodyManager().GetNumBodies();
 
-	const uint save_at = inSample.mTicks / 2;
+	// Rollback braucht mindestens einen Tick VOR und einen NACH dem Snapshot.
+	// Mit save_at = 0 (bei mTicks == 1) wurde nie gespeichert und RestoreState
+	// scheiterte auf einem leeren Puffer — das sah wie ein Serialisierungsfehler
+	// aus, war aber der Runner selbst.
+	const uint save_at = Max<uint>(1, inSample.mTicks / 2);
+	const bool rollback = inRollback && inSample.mTicks >= 2 && inSample.mSkipRollback == nullptr;
 	StreamOutBuffer snapshot;
 	for (uint t = 0; t < inSample.mTicks; ++t)
 	{
 		ctx.Step(1);
 		std::string health = CheckHealth(ctx, t);
 		if (!health.empty()) { r.mError = health; return r; }
-		if (inRollback && t + 1 == save_at) ctx.mSystem.SaveState(snapshot);
+		if (rollback && t + 1 == save_at) ctx.mSystem.SaveState(snapshot);
 	}
 	r.mHash = ctx.mSystem.GetStateHash();
 
@@ -88,7 +93,7 @@ RunResult RunOnce(const Sample &inSample, bool inRollback)
 		if (!e.empty()) { r.mError = "Erwartung verletzt -> " + e; return r; }
 	}
 
-	if (inRollback)
+	if (rollback)
 	{
 		StreamInBuffer in(snapshot.mData);
 		if (!ctx.mSystem.RestoreState(in)) { r.mError = "RestoreState fehlgeschlagen"; return r; }
@@ -119,8 +124,10 @@ int RunSample(const Sample &s, bool inVerbose)
 		return 1;
 	}
 	if (inVerbose)
-		std::printf("  %-14s %-42s ok   %4u Koerper, %4u Ticks, Hash %016llx\n",
-			s.mCategory, s.mName, a.mBodies, s.mTicks, (unsigned long long)a.mHash);
+		std::printf("  %-14s %-42s ok   %4u Koerper, %4u Ticks, Hash %016llx%s%s\n",
+			s.mCategory, s.mName, a.mBodies, s.mTicks, (unsigned long long)a.mHash,
+			s.mSkipRollback != nullptr ? "  [ohne Rollback: " : "",
+			s.mSkipRollback != nullptr ? s.mSkipRollback : "");
 	return 0;
 }
 

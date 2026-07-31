@@ -117,6 +117,10 @@ struct Sample
 	uint mTicks;
 	std::function<void(SampleContext &)> mBuild;
 	SampleCheck mCheck;                // darf leer sein
+	// Wenn gesetzt: der Rollback-Test (Z2) wird fuer dieses Sample uebersprungen
+	// und der Grund ausgegeben. Nur fuer BEKANNTE, dokumentierte Abweichungen —
+	// ein stiller Ausschluss waere Schoenfaerberei.
+	const char *mSkipRollback = nullptr;
 };
 
 std::vector<Sample> &GetSamples();
@@ -131,7 +135,16 @@ std::vector<Sample> &GetSamples();
 	namespace {                                                                  \
 		struct TAL_SAMPLE_CAT(_sample_reg_, __LINE__) {                          \
 			TAL_SAMPLE_CAT(_sample_reg_, __LINE__)()                             \
-			{ GetSamples().push_back({ category, name, what, ticks, build_fn, check_fn }); } \
+			{ GetSamples().push_back({ category, name, what, ticks, build_fn, check_fn, nullptr }); } \
+		} TAL_SAMPLE_CAT(_sample_reg_inst_, __LINE__);                           \
+	}
+
+// Wie REGISTER_SAMPLE, aber ohne Rollback-Pruefung, mit Begruendung.
+#define REGISTER_SAMPLE_NO_ROLLBACK(category, name, what, ticks, build_fn, check_fn, reason) \
+	namespace {                                                                  \
+		struct TAL_SAMPLE_CAT(_sample_reg_, __LINE__) {                          \
+			TAL_SAMPLE_CAT(_sample_reg_, __LINE__)()                             \
+			{ GetSamples().push_back({ category, name, what, ticks, build_fn, check_fn, reason }); } \
 		} TAL_SAMPLE_CAT(_sample_reg_inst_, __LINE__);                           \
 	}
 

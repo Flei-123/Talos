@@ -261,3 +261,66 @@ Kein NaN aus Shape-Erzeugung (auch nicht aus entarteten ConvexHull-Punktwolken,
 negativer Skalierung oder leeren Compounds), kein Verstoß gegen I5/I6 in 200
 Seeds, keine negative Masse. Der Cache- und Serialisierungspfad aus S14 ist über
 den Rollback-Test (I6) bei jedem vierten Seed mitgeprüft.
+
+---
+
+# 11. S17 — was die Samples gefunden haben
+
+105 Samples in fünf Kategorien. Jedes ist gleichzeitig Dokumentation und Test:
+zwei Läufe müssen denselben State-Hash liefern, `SaveState → RestoreState →
+weiterlaufen` ebenfalls, und die Erwartung des Samples muss halten.
+
+**Vier echte Befunde kamen aus dem bloßen Hinschreiben der Samples**, nicht aus
+gezielter Fehlersuche:
+
+| Sample | Befund |
+|---|---|
+| `shape_scaled_negative` | A27: gespiegelte Box fiel durch den Boden — Flächennormalen zeigten nach innen |
+| `shape_mesh_static` | A28: Kugel rollte nach senkrechtem Aufprall auf ein ebenes Netz mit 1,4 m/s davon |
+| `col_conveyor` | A29: `ContactSettings` des Listeners wurden verworfen |
+| `col_compound_stack` | A30: Compound-Stapel fällt auseinander (offen) |
+| `col_stress_500` | A31: Rollback reproduziert ab ~200 Körpern nicht (offen) |
+
+## 11.1 Was KEIN Fehler war
+
+Ebenso wichtig — drei Verdachtsfälle, die sich als eigene Test-Fehler
+herausstellten:
+
+- **Motoren „wirkungslos"**: Das Drehmomentlimit lag unter dem Haltemoment. Ohne
+  Schwerkraft erreicht derselbe Motor exakt 2,0001 rad/s Sollwert. Die Falle war
+  schon aus S9 bekannt und stand trotzdem wieder im Sample.
+- **Freier Fall „ungenau"**: 4,9254 m statt der analytischen 4,905 m. Die
+  Differenz ist exakt `g · h_substep · t / 2` mit `h_substep = 1/240` — der
+  Integrationsfehler skaliert mit der **Substep**-Weite, nicht mit der
+  Tick-Weite. Erwartung war falsch, nicht die Engine.
+- **Drehimpuls „verletzt"**: 6,07 statt 10,0 — das ist `exp(-0,5)` mal 10, also
+  genau die voreingestellte Winkeldämpfung von 0,05 über 10 s. Erhaltungsgrößen
+  prüft man nur in einem System ohne Verlustterme.
+
+## 11.2 Compound-Kollision, gemessen
+
+Fünf gestapelte Körper, 300 Ticks, y-Positionen am Ende:
+
+```
+Box                :  0.149  0.448  0.748  1.047  1.347      <- sauber
+Compound mit Lücke :  0.151  0.452  0.151  0.451  0.752      <- fällt auseinander
+Compound bündig    :  0.150  0.450  0.742  0.150  0.450      <- fällt auseinander
+```
+
+Ein Paar aus zwei Compounds erzeugt vier Manifolds (jedes Sub-Shape gegen jedes),
+bei bündigen Sub-Shapes zwei davon mit seitlicher Normale und Tiefe 0. Siehe A30.
+
+## 11.3 Rollback-Grenze, gemessen
+
+`SaveState` bei Tick 120, danach bis Tick 240 weiterlaufen — Hash-Vergleich:
+
+| Körper | nur Boxen | gemischte Shapes |
+|---|---|---|
+| 50 | ✅ | ✅ |
+| 100 | ✅ | ✅ |
+| 200 | ❌ | ✅ |
+| 300 | ❌ | ❌ |
+| 500 | ❌ | ❌ |
+
+Unabhängig von Sleeping; ein erzwungener Broadphase-Neuaufbau nach dem Restore
+ändert nichts. Siehe A31.

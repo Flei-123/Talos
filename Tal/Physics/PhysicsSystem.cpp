@@ -170,9 +170,14 @@ void PhysicsSystem::PrepareContactConstraint(ContactConstraint &c, const Contact
 		fp.mStaticFriction = mu;
 		fp.mKineticFriction = mu;
 	}
-	c.mFriction = fp;
-	c.mRestitution = Max(b1->GetRestitution(), b2->GetRestitution());
-	c.mIsSensor = b1->IsSensor() || b2->IsSensor();
+	// A29: Beim ZWEITEN Aufruf (nach dem Listener) duerfen die vom Spiel
+	// gesetzten Werte nicht wieder ueberschrieben werden.
+	if (!c.mSettingsFromListener)
+	{
+		c.mFriction = fp;
+		c.mRestitution = Max(b1->GetRestitution(), b2->GetRestitution());
+		c.mIsSensor = b1->IsSensor() || b2->IsSensor();
+	}
 	c.mNumPoints = m.mNumPoints;
 	c.mContactRadius = Min(b1->GetShape()->GetInnerRadius(), b2->GetShape()->GetInnerRadius());
 

@@ -106,6 +106,21 @@ else
 fi
 rm -f "$REC" /tmp/talos_ci_frame.ppm
 
+# ---------------------------------------------------------------- 3c. Samples (S17)
+step "SAMPLES: alle headless mit Determinismus- und Rollback-Pruefung"
+if ./build/talsamples --all > /tmp/talos_ci_samples.log 2>&1; then
+	tail -2 /tmp/talos_ci_samples.log
+	grep -c "ohne Rollback" /tmp/talos_ci_samples.log | while read n; do
+		[ "$n" != "0" ] && echo "  Hinweis: $n Sample(s) ohne Rollback-Pruefung (bekannte Abweichung, siehe Ausgabe)"
+	done
+	note "SAMPLES: alle gruen"
+else
+	grep "FEHLER" /tmp/talos_ci_samples.log | head -10
+	tail -2 /tmp/talos_ci_samples.log
+	FAIL=1
+	note "SAMPLES: FEHLER"
+fi
+
 # ---------------------------------------------------------------- 4. skalarer Pfad
 build _scalar scalar g++ || true
 tests _scalar "skalarer Mathe-Pfad (TAL_MATH_FORCE_SCALAR)"
