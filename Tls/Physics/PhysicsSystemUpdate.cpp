@@ -604,6 +604,33 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 			Body *b = mBodyManager.TryGetBody(id);
 			if (b != nullptr) b->CalculateWorldSpaceBounds();
 		}
+		// §12.2 Counter fuer diesen Tick
+		Profiler::SetCounter(Profiler::Counter_ActiveBodies, mBodyManager.GetActiveBodies().size());
+		Profiler::SetCounter(Profiler::Counter_Manifolds, mManifolds.size());
+		{
+			uint64 pts = 0;
+			for (const ContactConstraint &c : mContactConstraints) pts += c.mNumPoints;
+			Profiler::SetCounter(Profiler::Counter_ContactPoints, pts);
+		}
+		Profiler::AddCounter(Profiler::Counter_SolverIterations,
+			(uint64)num_sub * (mSettings.mNumVelocityIterations + mSettings.mNumRelaxIterations) + mSettings.mNumPositionIterations);
+		Profiler::AddCounter(Profiler::Counter_CCDHits, mNumCCDHits);
+		Profiler::SetCounter(Profiler::Counter_Allocations, GetAllocationCount());
+		{
+			uint num_islands = mIslandBuilder.GetNumIslands();
+			Profiler::SetCounter(Profiler::Counter_Islands, num_islands);
+			uint largest = 0;
+			for (uint is = 0; is < num_islands; ++is)
+			{
+				const uint32 *begin, *end;
+				mIslandBuilder.GetBodiesInIsland(is, begin, end);
+				uint sz = (uint)(end - begin);
+				largest = Max(largest, sz);
+				Profiler::AddIslandSize(sz);
+			}
+			Profiler::SetCounter(Profiler::Counter_LargestIsland, largest);
+		}
+
 		UpdateSleeping(step_dt);  // 8
 		UpdatePrevVelocities();   // Regel F1
 		DispatchDeferredEvents(); // 9

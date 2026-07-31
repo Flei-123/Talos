@@ -55,6 +55,9 @@ public:
 	EShapeType    GetType() const    { return mShapeType; }
 	EShapeSubType GetSubType() const { return mShapeSubType; }
 	uint64        GetUserData() const { return mUserData; }
+	// §11.2/§12.3: Debug-Farbe pro Shape. Ab Format-Version 2 serialisiert.
+	Color         GetDebugColor() const { return mDebugColor; }
+	void          SetDebugColor(Color inColor) { mDebugColor = inColor; }
 	void          SetUserData(uint64 inUserData) { mUserData = inUserData; }
 
 	// --- Geometrie
@@ -113,6 +116,7 @@ protected:
 	EShapeType    mShapeType;
 	EShapeSubType mShapeSubType;
 	uint64        mUserData = 0;
+	Color         mDebugColor = Color::sWhite();
 };
 
 // ---------------------------------------------------------------- ShapeSettings §9.4

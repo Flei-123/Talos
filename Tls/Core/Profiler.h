@@ -28,9 +28,32 @@ public:
 	static const std::vector<ProfileSample> &GetSamples();
 	static void  Clear();
 	static uint64 NowNS();
+
+	// §12.2 Counter. Werden pro Frame gesetzt/aufaddiert und mit NextFrame()
+	// in die Historie uebernommen. Fester Satz nach §12.2 plus freie Slots.
+	enum ECounter : uint
+	{
+		Counter_ActiveBodies, Counter_Manifolds, Counter_ContactPoints,
+		Counter_SolverIterations, Counter_CCDHits, Counter_Allocations,
+		Counter_Islands, Counter_LargestIsland, Counter_Num
+	};
+	static const char *CounterName(ECounter inCounter);
+	static void   SetCounter(ECounter inCounter, uint64 inValue);
+	static void   AddCounter(ECounter inCounter, uint64 inValue);
+	static uint64 GetCounter(ECounter inCounter);
+	// §6.6: Island-Groessenhistogramm (Bucket i = Islands mit 2^i .. 2^(i+1)-1 Bodies)
+	static void   AddIslandSize(uint inSize);
+	static const std::vector<uint32> &GetIslandHistogram();
+	static void   ResetCounters();
+
 private:
 	static bool sRunning;
 };
+
+// §12.2/§6.6: zaehlt Allokationen. Der Zaehler laeuft IMMER mit (auch ohne
+// aktiven Profiler), damit "null malloc im Tick" ueberhaupt pruefbar ist.
+uint64 GetAllocationCount();
+void   ResetAllocationCount();
 
 struct ProfileScope
 {

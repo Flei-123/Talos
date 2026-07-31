@@ -49,15 +49,23 @@ void ReportError(EError inError, const char *inMessage) { if (gErrorCallback) gE
 // ---------------------------------------------------------------- Allokator
 bool gDisallowAllocations = false;
 
+// §12.2 Counter "Allokationen (muss 0 sein, §6.6)". Relaxed reicht: es ist eine
+// Diagnosezahl, keine Synchronisation.
+static std::atomic<uint64> sAllocCount { 0 };
+uint64 GetAllocationCount() { return sAllocCount.load(std::memory_order_relaxed); }
+void   ResetAllocationCount() { sAllocCount.store(0, std::memory_order_relaxed); }
+
 static void *DefaultAllocate(size_t inSize)
 {
 	TLS_ASSERT(!gDisallowAllocations, "Regel P1 (§6.6): kein malloc im Tick");
+	sAllocCount.fetch_add(1, std::memory_order_relaxed);
 	return std::malloc(inSize);
 }
 static void DefaultFree(void *inBlock) { std::free(inBlock); }
 static void *DefaultAlignedAllocate(size_t inSize, size_t inAlignment)
 {
 	TLS_ASSERT(!gDisallowAllocations, "Regel P1 (§6.6): kein malloc im Tick");
+	sAllocCount.fetch_add(1, std::memory_order_relaxed);
 	size_t sz = ((inSize + inAlignment - 1) / inAlignment) * inAlignment;
 	void *p = nullptr;
 	if (posix_memalign(&p, inAlignment < sizeof(void *) ? sizeof(void *) : inAlignment, sz) != 0) return nullptr;
@@ -144,6 +152,36 @@ void Profiler::End()
 	sSamples.push_back(s);
 }
 void Profiler::NextFrame() {}
+
+// ---------------------------------------------------------------- §12.2 Counter
+static std::atomic<uint64> sCounters[Profiler::Counter_Num];
+static std::mutex sHistMutex;
+static std::vector<uint32> sIslandHistogram;
+
+const char *Profiler::CounterName(ECounter inCounter)
+{
+	static const char *names[] = { "ActiveBodies", "Manifolds", "ContactPoints",
+		"SolverIterations", "CCDHits", "Allocations", "Islands", "LargestIsland" };
+	return (uint)inCounter < Counter_Num ? names[(uint)inCounter] : "?";
+}
+void Profiler::SetCounter(ECounter c, uint64 v) { if ((uint)c < Counter_Num) sCounters[(uint)c].store(v, std::memory_order_relaxed); }
+void Profiler::AddCounter(ECounter c, uint64 v) { if ((uint)c < Counter_Num) sCounters[(uint)c].fetch_add(v, std::memory_order_relaxed); }
+uint64 Profiler::GetCounter(ECounter c) { return (uint)c < Counter_Num ? sCounters[(uint)c].load(std::memory_order_relaxed) : 0; }
+void Profiler::AddIslandSize(uint inSize)
+{
+	uint bucket = 0;
+	while ((1u << (bucket + 1)) <= inSize && bucket < 31) ++bucket;
+	std::lock_guard<std::mutex> l(sHistMutex);
+	if (sIslandHistogram.size() <= bucket) sIslandHistogram.resize(bucket + 1, 0);
+	++sIslandHistogram[bucket];
+}
+const std::vector<uint32> &Profiler::GetIslandHistogram() { return sIslandHistogram; }
+void Profiler::ResetCounters()
+{
+	for (uint i = 0; i < Counter_Num; ++i) sCounters[i].store(0, std::memory_order_relaxed);
+	std::lock_guard<std::mutex> l(sHistMutex);
+	sIslandHistogram.clear();
+}
 
 bool Profiler::DumpChromeTrace(const char *inPath)
 {

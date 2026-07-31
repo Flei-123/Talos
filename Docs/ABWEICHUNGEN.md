@@ -142,8 +142,30 @@ hatte nur ein manuelles `Sort()` — Regel Q2 verlangt aber, dass die Ergebnisse
 | **EDD** | §6.6: „Frame-Arena + Pools, **null `malloc` im Tick**". |
 | **Gefunden** | `FindCollisions` baute **pro Tick** ein `vector<vector<ContactManifold>>` mit einer Allokation je Body-Paar (bei 500 Körpern >2000 malloc/free pro Tick, dazu Allokator-Contention zwischen den Worker-Threads). `BuildConstraintColors` rief `mColors.assign(...)`, was die inneren Vektoren zerstört und ihren Speicher freigibt. |
 | **Behoben** | Beide Puffer sind jetzt Member und behalten ihre Kapazität über die Ticks. |
-| **Offen** | Ein vollständiger Nachweis („null malloc im Tick") fehlt noch — dafür braucht es einen Allokator-Hook, der im Tick zählt. Gehört zu S15 (Testsuite). |
+| **Nachgewiesen (S14)** | Der Allokator-Hook zählt jetzt mit (`GetAllocationCount()`, Profiler-Counter `Allocations`). Gemessen an einer eingeschwungenen Szene mit 60 Körpern: **0 Allokationen pro Tick**. Damit ist §6.6 belegt und A14 geschlossen. |
 
 ---
 
-*Fortsetzung folgt mit Phase D (S13 ff.).*
+## A15 — §12.1-Liste war zur Hälfte unbelegt **[I, behoben]**
+
+Von den 16 Punkten in §12.1 fehlten: Convex Radius separat, AABB-Färbung nach
+Broadphase-Layer, Trägheitstensor-Ellipsoid, Velocity am COM, Island-Farbcodierung,
+aktive Kanten bei Meshes, CCD-Kapselspur, Penetrationstiefe, Reibungsimpulse,
+Manifold-ID + Alter, Reibungszustand haftend/gleitend — und die **persistenten
+Triangle-Batches**, vor deren Fehlen §12.1 ausdrücklich warnt („sonst ist der
+Debug-Modus langsamer als die Simulation und man schaltet ihn ab").
+Alles nachgebaut und headless per zählendem Renderer belegt.
+
+## A16 — Zwei-Ebenen-Modell §12.3 war nur eine leere Basisklasse **[E]**
+
+| | |
+|---|---|
+| **EDD** | §12.3: `ShapeSettings` (Autoring) → `Create()` → `Shape` (immutable). Zwei Speicherpfade: Settings = Archiv, kompilierte Shape = **Cache**. |
+| **Vorgefunden** | `ShapeSettings` existierte als abstrakte Basisklasse **ohne eine einzige Ableitung**. `SaveBinaryState` gab es pro Shape, ein `Restore` **nirgends** — gespeicherte Assets konnten also gar nicht gelesen werden. |
+| **Gebaut** | Kompletter Cache-Pfad: Header (Magic + Version + Endianness + `sizeof(Real)`), Feld-für-Feld mit **Version-Gate**, Shape-Graph mit **Dedup-Map**, `ShapeCache` mit Content-Hash-Schlüssel nach **Regel S1**. Abnahme belegt: v1-Asset lädt in v2, neues Feld auf Default. |
+| **Offen** | (a) Der **Settings-Pfad** (das eigentliche Archivformat) fehlt weiterhin — es gibt keine `BoxShapeSettings` o. ä. (b) Für Mesh/HeightField/ConvexHull ist nur der Rebake-Weg vorgesehen, kein Cache-Eintrag. |
+| **Entscheidung nötig** | §12.3 empfiehlt selbst eine **fertige Bibliothek** statt Eigenbau-Reflection („6 MT statt 15"). Soll ich das Settings-Reflection-System selbst bauen, oder bleibt der Cache-Pfad plus Rebake ausreichend? |
+
+---
+
+*Fortsetzung folgt mit S15 ff.*
