@@ -133,22 +133,48 @@ IDs kippen lässt. **Eine Ursache, nicht zwei.**
    **§3.3 bleibt gewahrt:** die ID ist weiterhin die *primäre* Zuordnung.
 3. **Zähler** `GetNumWarmStartMisses/Matches/Recovered()` als dauerhafte Diagnose.
 
-### Stand
+### Stand nach der zweiten Runde
 
-| | vorher | nachher |
-|---|---|---|
-| n=20, Kollaps bei Tick | 780 | **3060** |
-| n=30, Sprunghöhe bei Tick 307 | 0,075 | 0,046 |
+Der Auslöser ist inzwischen genau vermessen. Der Punkt, der die ID verliert,
+wandert **25 mm die Kante entlang weiter** — dieselbe Fläche, dieselbe Kante, nur
+ein anderer Schnittpunkt des Clippings:
 
-**Noch nicht gelöst.** Der Turm kippt weiterhin, nur deutlich später. Von 3
-Fehlschlägen wird bisher 1 gerettet — die übrigen liegen weiter als
-`4·linearSlop` vom Vorgänger entfernt, sind also echte geometrische Wechsel.
-Regressionstest steht (`S3 Narrowphase / Warm-Start: ruhender Stapel verliert
-keine Feature-IDs` — 10 Blöcke, 600 Ticks, **0 Fehlschläge**).
+```
+vorher  [3] id=00001003  r=(-0.49992, +0.24740, +0.50007)
+jetzt   [3] id=80011002  r=(-0.47464, +0.24740, +0.50010)
+```
 
-**Nächster Schritt:** Der eigentliche Hebel ist laut Messung die Senkung selbst
-(siehe A1-Nachtrag: Substeps). Weniger Senkung → weniger Drift → die IDs kippen
-gar nicht erst.
+Physikalisch trägt dieser Punkt dieselbe Last. Die Rückfall-Toleranz war mit
+`4·linearSlop = 20 mm` zu eng dafür. Sie skaliert jetzt mit der **Ausdehnung des
+Manifolds** (`mWarmStartMatchFraction = 0,2`) statt mit einer absoluten Länge —
+ein Sprung auf eine *andere* Ecke (bei einer 1-m-Fläche ~1 m) bleibt damit
+weiterhin ausgeschlossen.
+
+Ergebnis am Ereignis bei Tick 307: **3 von 3 Fehlschlägen gerettet**, der
+Geschwindigkeitssprung fällt von 0,046 auf **0,0029 m/s** (vorher 0,075).
+
+### Gemessener Stand (Turm ohne Sleeping, 60 s)
+
+| Substeps | n=20 | n=30 | n=40 |
+|---|---|---|---|
+| 4 | Kollaps 3420 *(anfangs 780)* | 660 *(540)* | 540 |
+| 8 | **stabil** | 720 | 660 |
+| 16 | **stabil**, seitlich 0,00000 m | 960 | 720 |
+
+**n=20 ist ab 8 Substeps über die vollen 60 s stabil** (seitlich 0,05 m, Senkung
+0,038 m) — vorher kippte er nach 13 s. Als Regressionstest festgenagelt:
+`S4 Solver / 20-Block-Turm steht 60 s OHNE Sleeping (A7)`.
+
+**Für n ≥ 30 ist es weiterhin nicht gelöst**, nur deutlich verzögert. Die
+Substep-Zahl bleibt der wirksamste Hebel — genau wie Justins „Small Steps"-These
+vorhergesagt hat.
+
+### Verworfene Versuche (gemessen)
+
+- **Manifold-Punkte nach Feature-ID sortieren** (gegen das beobachtete Rotieren
+  der Reihenfolge 1000/1001/1002/1003 → 1003/1000/1001/1002): macht es
+  **schlechter** — n=20 kippt bei Tick 1440 statt 3420. Verworfen.
+- **Mehr Newton-Iterationen** im Gyroskop-Pfad: ohne Wirkung (gehört zu A6).
 
 ## A8 — Test-Fehler im EDD-nahen Testcode (behoben, zur Information) **[I]**
 

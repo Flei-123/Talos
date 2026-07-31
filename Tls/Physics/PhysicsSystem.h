@@ -243,6 +243,8 @@ public:
 	uint GetNumWarmStartMatches() const { return mNumWarmStartMatches; }
 	// Fehlschlaege, die ueber die geometrische Rueckfall-Zuordnung gerettet wurden
 	uint GetNumWarmStartRecovered() const { return mNumWarmStartRecovered; }
+	// Diagnose: kleinster gefundener Abstand bei einem nicht geretteten Fehlschlag
+	float GetWorstWarmStartDistance() const { return mWorstWarmStartDistance; }
 	uint GetNumCCDCasts() const { return mNumCCDCasts; }
 	uint GetNumCCDHits() const { return mNumCCDHits; }
 
@@ -254,6 +256,7 @@ private:
 	std::vector<Quat>   mCCDPrevRotations;
 	uint mNumCCDCasts = 0, mNumCCDHits = 0;
 	uint mNumWarmStartMisses = 0, mNumWarmStartMatches = 0, mNumWarmStartRecovered = 0;
+	float mWorstWarmStartDistance = 0.0f;
 	// Lazy-Rebuild der Broadphase fuer Queries vor dem ersten Update
 	mutable bool mBroadPhaseValid = false;
 	void EnsureBroadPhase() const;

@@ -89,6 +89,11 @@ struct PhysicsSettings
 	bool  mConserveAngularMomentum = true;
 
 	// --- Constraint-Warm-Start
+	// §3.3: Findet die Feature-ID keinen Partner, wird der geometrisch naechste
+	// Punkt des Vorticks uebernommen — aber nur innerhalb dieses Anteils der
+	// Manifold-Ausdehnung. Skaliert mit der Kontaktflaeche statt mit einer
+	// absoluten Laenge.
+	float mWarmStartMatchFraction = 0.2f;
 	float mMinVelocityForRestitution = 1.0f;
 	uint  mMaxContactConstraints = 32768;
 };

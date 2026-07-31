@@ -30,6 +30,9 @@ struct PairState
 	float  mMinSeparation = 0.0f;
 	float  mMaxSeparation = 0.0f;
 	float  mNormalImpulseSum = 0.0f;
+	Vec3   mAnchors[4];
+	float  mSeparations[4] = { 0, 0, 0, 0 };
+	float  mImpulses[4] = { 0, 0, 0, 0 };
 };
 
 int main(int argc, char **argv)
@@ -85,6 +88,9 @@ int main(int argc, char **argv)
 				ps.mMinSeparation = Min(ps.mMinSeparation, c.mPoints[i].mSeparation);
 				ps.mMaxSeparation = Max(ps.mMaxSeparation, c.mPoints[i].mSeparation);
 				ps.mNormalImpulseSum += c.mPoints[i].mNormalImpulse;
+				ps.mAnchors[i] = c.mPoints[i].mLocalAnchor1;
+				ps.mSeparations[i] = c.mPoints[i].mSeparation;
+				ps.mImpulses[i] = c.mPoints[i].mNormalImpulse;
 			}
 			cur[key] = ps;
 		}
@@ -94,7 +100,7 @@ int main(int argc, char **argv)
 
 		// --- Ereignisse melden
 		int warmup = EnvI("WARMUP", 240);          // Einschwingen ueberspringen
-		bool jump = t > warmup && mv > 10.0f * Max(prev_v, 1.0e-8f) && mv > 0.005f;
+		bool jump = t > warmup && mv > 3.0f * Max(prev_v, 1.0e-8f) && mv > 0.004f;
 		uint32 total_points = 0;
 		for (const auto &e : cur) total_points += e.second.mNumPoints;
 
@@ -102,10 +108,10 @@ int main(int argc, char **argv)
 		if (sys.GetNumWarmStartMisses() > 0 && first_miss_tick == 0 && t > 5)
 		{
 			first_miss_tick = (uint)t;
-			std::printf("%4d | %9.6f | %5zu | %6u | %7u | ERSTER WARM-START-FEHLSCHLAG (%u gerettet)\n",
-				t, (double)mv, cur.size(), total_points, sys.GetNumWarmStartMisses(), sys.GetNumWarmStartRecovered());
+			std::printf("%4d | %9.6f | %5zu | %6u | %7u | ERSTER WARM-START-FEHLSCHLAG (%u gerettet, groesster Restabstand %.5f m)\n",
+				t, (double)mv, cur.size(), total_points, sys.GetNumWarmStartMisses(), sys.GetNumWarmStartRecovered(), (double)sys.GetWorstWarmStartDistance());
 		}
-		if (jump && reported < 6)
+		if (jump && reported < 12)
 		{
 			std::printf("%4d | %9.6f | %5zu | %6u | %7u | GESCHWINDIGKEITSSPRUNG (vorher %.6f), %u/%u Warm-Start-Treffer\n",
 				t, (double)mv, cur.size(), total_points, sys.GetNumWarmStartMisses(), (double)prev_v,
@@ -134,6 +140,16 @@ int main(int argc, char **argv)
 						for (uint i = 0; i < e.second.mNumPoints && i < 4; ++i) std::printf("%08x ", e.second.mFeatureIDs[i]);
 						std::printf("\n            Warm-Start-Impuls vorher %.4f, jetzt %.4f\n",
 							(double)it->second.mNormalImpulseSum, (double)e.second.mNormalImpulseSum);
+						std::printf("            Anker VORHER:\n");
+						for (uint i = 0; i < it->second.mNumPoints && i < 4; ++i)
+							std::printf("              [%u] id=%08x  r=(%+.5f %+.5f %+.5f)  sep=%+.6f  P=%.3f\n", i,
+								it->second.mFeatureIDs[i], (double)it->second.mAnchors[i].x, (double)it->second.mAnchors[i].y,
+								(double)it->second.mAnchors[i].z, (double)it->second.mSeparations[i], (double)it->second.mImpulses[i]);
+						std::printf("            Anker JETZT:\n");
+						for (uint i = 0; i < e.second.mNumPoints && i < 4; ++i)
+							std::printf("              [%u] id=%08x  r=(%+.5f %+.5f %+.5f)  sep=%+.6f  P=%.3f\n", i,
+								e.second.mFeatureIDs[i], (double)e.second.mAnchors[i].x, (double)e.second.mAnchors[i].y,
+								(double)e.second.mAnchors[i].z, (double)e.second.mSeparations[i], (double)e.second.mImpulses[i]);
 					}
 				}
 			}

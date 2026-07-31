@@ -514,7 +514,7 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 		FindCollisions(step_dt, inJobSystem);
 
 		// --- Kontakt-Cache aktualisieren (Warm Start ueber Feature-IDs, §3.3)
-		mNumWarmStartMisses = 0; mNumWarmStartMatches = 0; mNumWarmStartRecovered = 0;
+		mNumWarmStartMisses = 0; mNumWarmStartMatches = 0; mNumWarmStartRecovered = 0; mWorstWarmStartDistance = 0.0f;
 		mPrevContactCache.swap(mContactCache);
 		mContactCache.clear();
 		mContactConstraints.clear();
@@ -592,14 +592,30 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 					// kleinster Index) und nur innerhalb einer engen Toleranz.
 					if (!matched)
 					{
-						const float tol = 4.0f * mSettings.mLinearSlop * GetLengthScale();
-						float best = tol * tol;
+						// Die Toleranz muss zur GROESSE des Manifolds passen, nicht zu einer
+						// absoluten Laenge. Gemessen (A7): ein Punkt wandert 25 mm die
+						// KANTE entlang weiter — dieselbe Flaeche, dieselbe Kante, nur ein
+						// anderer Schnittpunkt. Physikalisch traegt er dieselbe Last, also
+						// gehoert der akkumulierte Impuls uebertragen. Ein Sprung auf eine
+						// ANDERE Ecke (bei einer 1-m-Flaeche ~1 m) bleibt ausgeschlossen.
+						float extent2 = 0.0f;
+						for (uint a = 0; a < it->mNumPoints; ++a)
+							for (uint b2 = a + 1; b2 < it->mNumPoints; ++b2)
+								extent2 = Max(extent2, (it->mLocalPoint1[a] - it->mLocalPoint1[b2]).LengthSq());
+						const float tol = Max(4.0f * mSettings.mLinearSlop * GetLengthScale(),
+						                      mSettings.mWarmStartMatchFraction * Sqrt(extent2));
+						float best = cFloatMax;
 						uint best_j = cInvalidIndex;
 						for (uint j = 0; j < it->mNumPoints; ++j)
 						{
 							if (used_prev & (1u << j)) continue;         // schon per ID vergeben
 							float d = (it->mLocalPoint1[j] - c.mPoints[i].mLocalAnchor1).LengthSq();
 							if (d < best) { best = d; best_j = j; }
+						}
+						if (best_j != cInvalidIndex && best > tol * tol)
+						{
+							mWorstWarmStartDistance = Max(mWorstWarmStartDistance, Sqrt(best));
+							best_j = cInvalidIndex;                      // ausserhalb der Toleranz
 						}
 						if (best_j != cInvalidIndex)
 						{

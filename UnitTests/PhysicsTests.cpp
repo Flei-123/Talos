@@ -415,3 +415,36 @@ TEST_CASE("S1 Bodies", "Dzhanibekov: Umklappen um die mittlere Achse, Drehimpuls
 	std::printf("\n      Gyro an: %d Umklapper, Energie %+.3f %%, Drehimpuls %+.3f %% | Gyro aus: %d Umklapper ",
 		flips_on, 100.0 * e_on, 100.0 * l_on, flips_off);
 }
+
+// A7: Der Turm-Test mit Sleeping deckt die Langzeit-Instabilitaet nicht auf —
+// der Turm schlaeft vorher ein. Dieser Test laeuft OHNE Sleeping und mit der
+// Substep-Zahl, bei der er nachweislich stabil ist (Docs/ABWEICHUNGEN.md A7).
+TEST_CASE("S4 Solver", "20-Block-Turm steht 60 s OHNE Sleeping (A7)")
+{
+	World w;
+	w.mSystem.GetPhysicsSettings().mAllowSleeping = false;
+	w.mSystem.GetPhysicsSettings().mNumSubSteps = 8;      // siehe A7: ab 8 Substeps stabil
+	w.AddGround();
+	std::vector<BodyID> ids;
+	const int n = 20;
+	for (int i = 0; i < n; ++i) ids.push_back(w.AddBox(Vec3(0.5f, 0.25f, 0.5f), RVec3(0, 0.25f + i * 0.5f, 0)));
+
+	uint total_misses = 0, total_recovered = 0;
+	for (int t = 0; t < 3600; ++t)
+	{
+		w.Step(1);
+		total_misses += w.mSystem.GetNumWarmStartMisses();
+		total_recovered += w.mSystem.GetNumWarmStartRecovered();
+	}
+	float worst_r = 0.0f, worst_dy = 0.0f;
+	for (int i = 0; i < n; ++i)
+	{
+		const Body *b = w.mSystem.TryGetBody(ids[i]);
+		worst_r = Max(worst_r, Vec3((float)b->GetPosition().x, 0, (float)b->GetPosition().z).Length());
+		worst_dy = Max(worst_dy, Abs((float)b->GetPosition().y - (0.25f + i * 0.5f)));
+	}
+	CHECK_MSG(worst_r < 0.2f, "der Turm darf ueber 60 s nicht seitlich wegkippen");
+	CHECK_MSG(worst_dy < 0.15f, "und nicht durchsacken");
+	std::printf("\n      60 s ohne Sleeping: seitlich %.5f m, Senkung %.5f m, %u Warm-Start-Fehlschlaege (%u gerettet) ",
+		(double)worst_r, (double)worst_dy, total_misses, total_recovered);
+}
