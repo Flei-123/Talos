@@ -647,6 +647,59 @@ private:
 	float mTotalLambda = 0.0f;
 };
 
+// ---------------------------------------------------------------- GenericJacobianPart
+// Ein DOF mit FREI vorgegebener Jacobi-Zeile J = [l1, a1, l2, a2]:
+//   Jv = l1.v1 + a1.w1 + l2.v2 + a2.w2
+// Damit lassen sich Kopplungen ausdruecken, die nicht auf einen Ankerpunkt passen
+// (RackAndPinion koppelt eine DREHUNG von Koerper 1 mit einer VERSCHIEBUNG von Koerper 2).
+class GenericJacobianPart
+{
+public:
+	void Deactivate() { mEffectiveMass = 0.0f; mTotalLambda = 0.0f; }
+	bool IsActive() const { return mEffectiveMass != 0.0f; }
+
+	void CalculateConstraintProperties(const Body *inB1, const Vec3 &inL1, const Vec3 &inA1,
+	                                   const Body *inB2, const Vec3 &inL2, const Vec3 &inA2)
+	{
+		using namespace ConstraintPartHelpers;
+		mL1 = inL1; mA1 = inA1; mL2 = inL2; mA2 = inA2;
+		mInvI1_A1 = InvIMul(inB1, inA1);
+		mInvI2_A2 = InvIMul(inB2, inA2);
+		float k = InvMass(inB1) * inL1.LengthSq() + InvMass(inB2) * inL2.LengthSq()
+		        + mInvI1_A1.Dot(inA1) + mInvI2_A2.Dot(inA2);
+		mEffectiveMass = k > 0.0f ? 1.0f / k : 0.0f;
+	}
+	void WarmStart(Body *inB1, Body *inB2, float inRatio) { mTotalLambda *= inRatio; ApplyLambda(inB1, inB2, mTotalLambda); }
+	bool SolveVelocityConstraint(Body *inB1, Body *inB2, float inMin, float inMax)
+	{
+		using namespace ConstraintPartHelpers;
+		if (mEffectiveMass == 0.0f) return false;
+		float jv = LinVel(inB1).Dot(mL1) + AngVel(inB1).Dot(mA1) + LinVel(inB2).Dot(mL2) + AngVel(inB2).Dot(mA2);
+		float lambda = -mEffectiveMass * jv;
+		float total = Clamp(mTotalLambda + lambda, inMin, inMax);
+		lambda = total - mTotalLambda;
+		mTotalLambda = total;
+		if (lambda == 0.0f) return false;
+		ApplyLambda(inB1, inB2, lambda);
+		return true;
+	}
+	float GetTotalLambda() const { return mTotalLambda; }
+	void SaveState(StreamOut &s) const { s.Write(mTotalLambda); }
+	void RestoreState(StreamIn &s) { s.Read(mTotalLambda); }
+
+private:
+	void ApplyLambda(Body *b1, Body *b2, float inLambda)
+	{
+		using namespace ConstraintPartHelpers;
+		if (IsDyn(b1)) ApplyLinAng(b1, +1.0f, mL1 * (inLambda * InvMass(b1)), mInvI1_A1 * inLambda);
+		if (IsDyn(b2)) ApplyLinAng(b2, +1.0f, mL2 * (inLambda * InvMass(b2)), mInvI2_A2 * inLambda);
+	}
+	Vec3 mL1 = Vec3::sZero(), mA1 = Vec3::sZero(), mL2 = Vec3::sZero(), mA2 = Vec3::sZero();
+	Vec3 mInvI1_A1 = Vec3::sZero(), mInvI2_A2 = Vec3::sZero();
+	float mEffectiveMass = 0.0f;
+	float mTotalLambda = 0.0f;
+};
+
 // ---------------------------------------------------------------- GearConstraintPart
 // Koppelt zwei Rotationen ueber ein Uebersetzungsverhaeltnis: w1*a1 = -ratio * w2*a2
 class GearConstraintPart
@@ -721,7 +774,7 @@ public:
 	// inQ: Rotation von Koerper 1 nach Koerper 2 im Constraint-Raum.
 	// Twist-Achse ist X (Konvention wie Jolt).
 	void CalculateConstraintProperties(const Body *inB1, const Body *inB2, const Quat &inConstraintRotation,
-	                                   const Quat &inWorldToConstraint)
+	                                   const Quat &inWorldToConstraint, const SoftParams &inSoft = SoftParams::sHard())
 	{
 		Quat swing, twist;
 		inConstraintRotation.DecomposeSwingTwist(Vec3::sAxisX(), swing, twist);
@@ -759,14 +812,16 @@ public:
 			}
 		}
 
+		// Die Limit-Achse muss die Achse sein, UM die der Winkel gemessen wurde.
+		// (Vorher waren Y und Z vertauscht — dadurch begrenzte gar nichts.)
 		Vec3 twist_axis = inWorldToConstraint * Vec3::sAxisX();
 		Vec3 y_axis = inWorldToConstraint * Vec3::sAxisY();
 		Vec3 z_axis = inWorldToConstraint * Vec3::sAxisZ();
-		if (mTwistClamped) mTwistPart.CalculateConstraintProperties(inB1, inB2, twist_axis);
+		if (mTwistClamped) mTwistPart.CalculateConstraintProperties(inB1, inB2, twist_axis, inSoft, mTwistError);
 		else mTwistPart.Deactivate();
-		if (mSwingYClamped) mSwingYPart.CalculateConstraintProperties(inB1, inB2, z_axis);
+		if (mSwingYClamped) mSwingYPart.CalculateConstraintProperties(inB1, inB2, y_axis, inSoft, mSwingYError);
 		else mSwingYPart.Deactivate();
-		if (mSwingZClamped) mSwingZPart.CalculateConstraintProperties(inB1, inB2, y_axis);
+		if (mSwingZClamped) mSwingZPart.CalculateConstraintProperties(inB1, inB2, z_axis, inSoft, mSwingZError);
 		else mSwingZPart.Deactivate();
 	}
 
@@ -776,12 +831,12 @@ public:
 		mSwingYPart.WarmStart(inB1, inB2, inRatio);
 		mSwingZPart.WarmStart(inB1, inB2, inRatio);
 	}
-	bool SolveVelocityConstraint(Body *inB1, Body *inB2)
+	bool SolveVelocityConstraint(Body *inB1, Body *inB2, bool inUseBias = false)
 	{
 		bool r = false;
-		if (mTwistClamped)  r |= LimitSolve(mTwistPart, inB1, inB2, mTwistError);
-		if (mSwingYClamped) r |= LimitSolve(mSwingYPart, inB1, inB2, mSwingYError);
-		if (mSwingZClamped) r |= LimitSolve(mSwingZPart, inB1, inB2, mSwingZError);
+		if (mTwistClamped)  r |= LimitSolve(mTwistPart, inB1, inB2, mTwistError, inUseBias);
+		if (mSwingYClamped) r |= LimitSolve(mSwingYPart, inB1, inB2, mSwingYError, inUseBias);
+		if (mSwingZClamped) r |= LimitSolve(mSwingZPart, inB1, inB2, mSwingZError, inUseBias);
 		return r;
 	}
 	bool SolvePositionConstraint(Body *inB1, Body *inB2, float inBaumgarte)
@@ -809,10 +864,10 @@ private:
 		return false;
 	}
 	// Einseitige Limits: der Impuls darf nur in die Richtung wirken, die zurueck ins Limit fuehrt.
-	static bool LimitSolve(AngleConstraintPart &ioPart, Body *inB1, Body *inB2, float inError)
+	static bool LimitSolve(AngleConstraintPart &ioPart, Body *inB1, Body *inB2, float inError, bool inUseBias)
 	{
-		if (inError < 0.0f) return ioPart.SolveVelocityConstraint(inB1, inB2, 0.0f, cFloatMax);
-		return ioPart.SolveVelocityConstraint(inB1, inB2, -cFloatMax, 0.0f);
+		if (inError < 0.0f) return ioPart.SolveVelocityConstraint(inB1, inB2, 0.0f, cFloatMax, inUseBias);
+		return ioPart.SolveVelocityConstraint(inB1, inB2, -cFloatMax, 0.0f, inUseBias);
 	}
 
 	AngleConstraintPart mTwistPart, mSwingYPart, mSwingZPart;

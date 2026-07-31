@@ -99,6 +99,8 @@ public:
 	static Vec3 sLerp(const Vec3 &a, const Vec3 &b, float t) { return a + (b - a) * t; }
 
 	// Orthonormale Basis, deterministisch (Duff et al. 2017, branch-arm)
+	// Eine beliebige zu *this senkrechte Einheitsrichtung.
+	Vec3 GetNormalizedPerpendicular() const { Vec3 a, b; GetNormalizedPerpendiculars(a, b); return a; }
 	void GetNormalizedPerpendiculars(Vec3 &outT1, Vec3 &outT2) const
 	{
 		float sign = z >= 0.0f ? 1.0f : -1.0f;

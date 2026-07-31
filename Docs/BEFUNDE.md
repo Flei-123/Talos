@@ -112,6 +112,71 @@ Abgesichert durch `S5 Reibung / Gemessener kritischer Winkel == atan(mu) auf 0.2
 
 ---
 
+## 9. S8/S9 — Constraints (§10)
+
+### Gelenke liefen ohne Positions-Bias
+`mJointHertz` / `mJointDampingRatio` aus §2.4 waren **komplett unbenutzt**. Gelenke
+liefen als harte Constraints und mussten sich allein auf den NGS-Pass am Ende des
+Ticks verlassen.
+
+Messung (`Samples/DiagChain`, 20-Glied-Kragarm, 10 s):
+
+| `mJointHertz` | max. Fehler |
+|---|---|
+| 0 (hart) | 7.32 m |
+| 15 | 13.44 m |
+| 30 | 7.85 m |
+| **60** (= Kappe `0.25/h`) | **3.67 m** |
+
+Gelenke laufen jetzt wie Kontakte als weiche Constraints; Anker und Lagefehler
+werden **pro Iteration** aus der aktuellen Lage neu berechnet.
+
+### Gemessene Grenze des Kragarms (ehrlich)
+Eine **serielle** Kette aus FixedConstraints ist der harte Fall für jeden
+iterativen Solver (dafür gibt es Featherstone, §17.1 — dort explizit als optional
+gelistet):
+
+| Glieder | max. Fehler nach 10 s |
+|---|---|
+| 2 | 0.004 m |
+| 5 | 0.115 m |
+| 10 | 1.64 m |
+| 20 | 3.67 m |
+| 40 | 29.96 m |
+
+Ein **Verbund** (kompakte Struktur, 41 Körper / 40 Gelenke, auf dem Boden) ist
+dagegen unauffällig: **0.00067 m** größte Gelenkabweichung bei 4.08 ms/Tick —
+das ist die Abnahme aus §18 S8.
+
+### Weitere gefundene Fehler in S9
+1. **SwingTwist: Limit-Achsen Y und Z vertauscht.** Der Swing-Y-Winkel wurde um
+   die Z-Achse begrenzt und umgekehrt — dadurch begrenzte praktisch nichts
+   (gemessen: Twist −158° bei Limit ±10°). Nach dem Fix: **9.874° bei Limit 10°**.
+2. **SwingTwist-Limits ohne Bias.** Die Limit-Parts bekamen keine Soft-Params und
+   keinen Lagefehler; sie konnten die Geschwindigkeit nur *im* verletzten Zustand
+   stoppen, aber nicht zurückholen.
+3. **Pulley: Vorzeichen der Impulsgrenzen vertauscht.** Ein positives Lambda
+   *vergrößert* die Seillänge — bei Überlänge war der zulässige Bereich aber
+   `[0, +inf]`, also genau die falsche Richtung. Das Seil wuchs von 8 m auf 13.4 m.
+4. **PathConstraint ohne Endanschläge.** Bei einem offenen Pfad rutschte der Körper
+   am Ende tangential weiter und fiel herunter (116 m daneben). Jetzt einseitige
+   Anschläge bei `t = 0` und `t = maxFraction`.
+5. **RackAndPinion brauchte eine freie Jacobi-Zeile.** Die Kopplung
+   *Drehung ↔ Verschiebung* passt auf keinen Ankerpunkt; dafür gibt es jetzt
+   `GenericJacobianPart` mit frei vorgegebenem `J = [l1, a1, l2, a2]`.
+
+### Test-Fallen (nicht die Engine)
+- Statische Anker müssen **Sensoren** sein, sonst kollidiert der Anker mit dem
+  aufgehängten Körper und der Kontakt kämpft gegen das Gelenk.
+- Motor-Drehmomentgrenzen müssen zum Haltemoment passen: die Testklappe wiegt
+  160 kg, das Haltemoment bei 1 m Hebel sind ~1570 Nm — mit 500 Nm kann kein
+  Motor die Sollgeschwindigkeit halten.
+- Ein Ragdoll **am Becken** aufgehängt ist ein inverses Pendel und überschlägt
+  sich zwangsläufig. Am Kopf aufgehängt: Zappeln 0.00002 m, |v|max 0.0026 m/s.
+- Ungedämpfte Glieder (`mLinearDamping = 0`) schwingen per Definition ewig.
+
+---
+
 ## Offen
 
 1. **Langzeit-Instabilität ohne Sleeping.** Mit `mAllowSleeping = false` steht ein
