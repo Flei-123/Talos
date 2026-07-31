@@ -1,0 +1,608 @@
+// Die Tick-Pipeline aus §2.3.
+#include "PhysicsSystem.h"
+#include "Constraints/Constraint.h"
+#include "../Collision/CollisionDispatch.h"
+#include "../Core/Profiler.h"
+#include "../Core/DetLog.h"
+#include "../Core/Hash.h"
+#include <algorithm>
+
+namespace Tls {
+
+static constexpr uint32 cConstraintBit = 0x80000000u;
+
+
+// ---------------------------------------------------------------- Islands §6.3
+void PhysicsSystem::BuildIslands()
+{
+	TLS_PROFILE_FUNCTION();
+	const std::vector<BodyID> &active = mBodyManager.GetActiveBodies();
+	mIslandBuilder.Prepare((uint)active.size());
+	auto ActiveIndex = [&](Body *b) -> uint32
+	{
+		if (b == nullptr || b->GetMotionProperties() == nullptr) return cInvalidIndex;
+		return b->GetMotionProperties()->mIndexInActiveBodies;
+	};
+	for (uint32 i = 0; i < mContactConstraints.size(); ++i)
+	{
+		ContactConstraint &c = mContactConstraints[i];
+		if (c.mIsSensor) continue;
+		mIslandBuilder.LinkContact(i, ActiveIndex(c.mBody1), ActiveIndex(c.mBody2));
+	}
+	for (uint32 i = 0; i < mConstraints.size(); ++i)
+	{
+		if (!mConstraints[i]->IsActive()) continue;
+		Body *b1, *b2;
+		mConstraints[i]->GetBodies(b1, b2);
+		mIslandBuilder.LinkConstraint(i, ActiveIndex(b1), ActiveIndex(b2));
+	}
+	mIslandBuilder.Finalize();
+}
+
+// ---------------------------------------------------------------- Graph-Coloring §6.2
+void PhysicsSystem::BuildConstraintColors()
+{
+	TLS_PROFILE_FUNCTION();
+	uint num_active = (uint)mBodyManager.GetActiveBodies().size();
+	std::vector<uint32> body_color_mask(num_active, 0);
+	mColors.assign(mSettings.mMaxConstraintColors, {});
+	mOverflowConstraints.clear();
+	mNumColors = 0;
+
+	auto ActiveIndex = [&](Body *b) -> uint32
+	{
+		// §6.2: Statische Bodies NIE ins Bitset — der Solver schreibt sie nicht.
+		if (b == nullptr || b->GetMotionProperties() == nullptr || !b->IsDynamic()) return cInvalidIndex;
+		return b->GetMotionProperties()->mIndexInActiveBodies;
+	};
+	auto Assign = [&](uint32 inItem, uint32 inA, uint32 inB)
+	{
+		uint32 mask = 0;
+		if (inA != cInvalidIndex && inA < num_active) mask |= body_color_mask[inA];
+		if (inB != cInvalidIndex && inB < num_active) mask |= body_color_mask[inB];
+		for (uint c = 0; c < mSettings.mMaxConstraintColors; ++c)
+			if ((mask & (1u << c)) == 0)
+			{
+				mColors[c].push_back(inItem);
+				if (inA != cInvalidIndex && inA < num_active) body_color_mask[inA] |= (1u << c);
+				if (inB != cInvalidIndex && inB < num_active) body_color_mask[inB] |= (1u << c);
+				mNumColors = Max(mNumColors, c + 1);
+				return;
+			}
+		// §6.2 Overflow-Farbe: seriell geloeste Restmenge
+		mOverflowConstraints.push_back(inItem);
+	};
+
+	// Reihenfolge: erst Gelenke, dann Kontakte — beide in Island-Reihenfolge (Determinismus)
+	for (uint32 i = 0; i < mConstraints.size(); ++i)
+	{
+		if (!mConstraints[i]->IsActive()) continue;
+		Body *b1, *b2; mConstraints[i]->GetBodies(b1, b2);
+		Assign(cConstraintBit | i, ActiveIndex(b1), ActiveIndex(b2));
+	}
+	for (uint32 i = 0; i < mContactConstraints.size(); ++i)
+	{
+		ContactConstraint &c = mContactConstraints[i];
+		if (c.mIsSensor) continue;
+		Assign(i, ActiveIndex(c.mBody1), ActiveIndex(c.mBody2));
+	}
+	mColorSizes.assign(mNumColors, 0);
+	for (uint c = 0; c < mNumColors; ++c) mColorSizes[c] = (uint32)mColors[c].size();
+}
+
+// ---------------------------------------------------------------- Integration
+void PhysicsSystem::IntegrateVelocities(float h)
+{
+	const std::vector<BodyID> &active = mBodyManager.GetActiveBodies();
+	for (BodyID id : active)
+	{
+		Body *b = mBodyManager.TryGetBody(id);
+		if (b == nullptr || !b->IsDynamic()) continue;
+		MotionProperties *mp = b->GetMotionProperties();
+		Vec3 accel = mGravity * mp->mGravityFactor + mp->mForce * mp->mInvMass;
+		mp->mLinearVelocity += accel * h;
+		if (mp->mInvInertiaDiagonal != Vec3::sZero())
+			mp->mAngularVelocity += mp->MultiplyWorldSpaceInverseInertiaByVector(b->GetRotation(), mp->mTorque) * h;
+
+		// §11.1 Gyroskopische Kraefte, implizit geloest (Dzhanibekov)
+		if (mSettings.mApplyGyroscopicForce && mp->mApplyGyroscopicForce)
+		{
+			Quat q = b->GetRotation() * mp->mInertiaRotation;
+			Vec3 w_local = q.InverseRotate(mp->mAngularVelocity);
+			Vec3 inertia(mp->mInvInertiaDiagonal.x > 0.0f ? 1.0f / mp->mInvInertiaDiagonal.x : 0.0f,
+			             mp->mInvInertiaDiagonal.y > 0.0f ? 1.0f / mp->mInvInertiaDiagonal.y : 0.0f,
+			             mp->mInvInertiaDiagonal.z > 0.0f ? 1.0f / mp->mInvInertiaDiagonal.z : 0.0f);
+			Vec3 L = w_local * inertia;
+			Vec3 dw = -w_local.Cross(L) * h * mp->mInvInertiaDiagonal;
+			// implizite Daempfung: Impuls begrenzen, damit es nicht explodiert
+			if (dw.LengthSq() < w_local.LengthSq()) mp->mAngularVelocity += q * dw;
+		}
+
+		// Daempfung: exponentiell, deterministisch (keine libm-Exp im Sim-Pfad noetig)
+		mp->mLinearVelocity  = mp->mLinearVelocity  * Max(0.0f, 1.0f - mp->mLinearDamping * h);
+		mp->mAngularVelocity = mp->mAngularVelocity * Max(0.0f, 1.0f - mp->mAngularDamping * h);
+		mp->ApplyDOFMask();
+		mp->ClampVelocities();
+		TLS_DET_LOG("integrate_vel", id.GetIndex(), mp->mLinearVelocity.x, mp->mLinearVelocity.y, mp->mLinearVelocity.z,
+		            mp->mAngularVelocity.x, mp->mAngularVelocity.y, mp->mAngularVelocity.z);
+	}
+}
+
+void PhysicsSystem::IntegratePositions(float h)
+{
+	const std::vector<BodyID> &active = mBodyManager.GetActiveBodies();
+	for (BodyID id : active)
+	{
+		Body *b = mBodyManager.TryGetBody(id);
+		if (b == nullptr || b->IsStatic()) continue;
+		MotionProperties *mp = b->GetMotionProperties();
+		b->mPosition += mp->mLinearVelocity * h;
+		b->mRotation = b->GetRotation().IntegrateAngularVelocity(mp->mAngularVelocity, h);
+		TLS_DET_LOG("integrate_pos", id.GetIndex(), (float)b->mPosition.x, (float)b->mPosition.y, (float)b->mPosition.z,
+		            b->mRotation.x, b->mRotation.y, b->mRotation.z);
+	}
+}
+
+void PhysicsSystem::WarmStartContacts(JobSystem *inJobSystem)
+{
+	if (!mSettings.mUseWarmStarting) return;
+	for (uint c = 0; c < mNumColors; ++c)
+		for (uint32 item : mColors[c])
+		{
+			if (item & cConstraintBit) mConstraints[item & ~cConstraintBit]->WarmStartVelocityConstraint(1.0f);
+			else WarmStartContact(mContactConstraints[item]);
+		}
+	for (uint32 item : mOverflowConstraints)
+	{
+		if (item & cConstraintBit) mConstraints[item & ~cConstraintBit]->WarmStartVelocityConstraint(1.0f);
+		else WarmStartContact(mContactConstraints[item]);
+	}
+}
+
+void PhysicsSystem::SolveVelocitySubstep(float h, bool inUseBias, JobSystem *inJobSystem)
+{
+	// Innerhalb einer Farbe sind die Schreibmengen disjunkt -> parallel und bit-exakt (§6.2)
+	for (uint c = 0; c < mNumColors; ++c)
+	{
+		const std::vector<uint32> &items = mColors[c];
+		auto Solve = [&](uint32 begin, uint32 end)
+		{
+			for (uint32 i = begin; i < end; ++i)
+			{
+				uint32 item = items[i];
+				if (item & cConstraintBit) mConstraints[item & ~cConstraintBit]->SolveVelocityConstraint(h, inUseBias);
+				else SolveContact(mContactConstraints[item], h, inUseBias);
+			}
+		};
+		if (inJobSystem != nullptr && items.size() > 128) inJobSystem->ParallelFor((uint32)items.size(), 64, Solve);
+		else if (!items.empty()) Solve(0, (uint32)items.size());
+	}
+	// Overflow seriell (§6.2)
+	for (uint32 item : mOverflowConstraints)
+	{
+		if (item & cConstraintBit) mConstraints[item & ~cConstraintBit]->SolveVelocityConstraint(h, inUseBias);
+		else SolveContact(mContactConstraints[item], h, inUseBias);
+	}
+}
+
+void PhysicsSystem::SolvePositions(JobSystem *inJobSystem)
+{
+	if (mSettings.mNumPositionIterations == 0) return;
+	for (ContactConstraint &c : mContactConstraints)
+		for (uint i = 0; i < c.mNumPoints; ++i) c.mPoints[i].mPositionImpulse = 0.0f;
+	float baumgarte = mSettings.mBaumgarte;
+	for (uint it = 0; it < mSettings.mNumPositionIterations; ++it)
+	{
+		for (uint col = 0; col < mNumColors; ++col)
+		{
+			const std::vector<uint32> &items = mColors[col];
+			auto Solve = [&](uint32 begin, uint32 end)
+			{
+				for (uint32 i = begin; i < end; ++i)
+				{
+					uint32 item = items[i];
+					if (item & cConstraintBit) mConstraints[item & ~cConstraintBit]->SolvePositionConstraint(1.0f / 60.0f, baumgarte);
+					else SolveContactPosition(mContactConstraints[item], baumgarte);
+				}
+			};
+			if (inJobSystem != nullptr && items.size() > 128) inJobSystem->ParallelFor((uint32)items.size(), 64, Solve);
+			else if (!items.empty()) Solve(0, (uint32)items.size());
+		}
+		for (uint32 item : mOverflowConstraints)
+		{
+			if (item & cConstraintBit) mConstraints[item & ~cConstraintBit]->SolvePositionConstraint(1.0f / 60.0f, baumgarte);
+			else SolveContactPosition(mContactConstraints[item], baumgarte);
+		}
+	}
+}
+
+// §2.3 Schritt 6: Restitution einmal am Ende, separat.
+// Sonst multipliziert sie sich ueber die Substeps und Objekte springen hoeher als sie gefallen sind.
+void PhysicsSystem::ApplyRestitution()
+{
+	if (!mSettings.mUseSeparateRestitutionPass) return;
+	float threshold = mSettings.mMinVelocityForRestitution * GetLengthScale();
+	for (ContactConstraint &c : mContactConstraints)
+	{
+		if (c.mRestitution <= 0.0f || c.mIsSensor) continue;
+		Body *b1 = c.mBody1, *b2 = c.mBody2;
+		MotionProperties *mp1 = b1->GetMotionProperties();
+		MotionProperties *mp2 = b2->GetMotionProperties();
+		bool dyn1 = mp1 && b1->IsDynamic(), dyn2 = mp2 && b2->IsDynamic();
+		if (!dyn1 && !dyn2) continue;
+		for (uint i = 0; i < c.mNumPoints; ++i)
+		{
+			ContactConstraint::Point &cp = c.mPoints[i];
+			if (cp.mRelativeVelocity > -threshold || cp.mNormalImpulse == 0.0f) continue;
+			Vec3 r1 = b1->GetRotation() * cp.mLocalAnchor1;
+			Vec3 r2 = b2->GetRotation() * cp.mLocalAnchor2;
+			Vec3 v1 = mp1 ? mp1->GetPointVelocityCOM(r1) : Vec3::sZero();
+			Vec3 v2 = mp2 ? mp2->GetPointVelocityCOM(r2) : Vec3::sZero();
+			float vn = (v2 - v1).Dot(c.mNormal);
+			float impulse = -cp.mNormalMass * (vn + c.mRestitution * cp.mRelativeVelocity);
+			float new_impulse = Max(cp.mNormalImpulse + impulse, 0.0f);
+			impulse = new_impulse - cp.mNormalImpulse;
+			cp.mNormalImpulse = new_impulse;
+			Vec3 p = c.mNormal * impulse;
+			if (dyn1)
+			{
+				mp1->mLinearVelocity -= p * (mp1->mInvMass * c.mInvMassScale1);
+				mp1->mAngularVelocity -= mp1->MultiplyWorldSpaceInverseInertiaByVector(b1->GetRotation(), r1.Cross(p)) * c.mInvInertiaScale1;
+			}
+			if (dyn2)
+			{
+				mp2->mLinearVelocity += p * (mp2->mInvMass * c.mInvMassScale2);
+				mp2->mAngularVelocity += mp2->MultiplyWorldSpaceInverseInertiaByVector(b2->GetRotation(), r2.Cross(p)) * c.mInvInertiaScale2;
+			}
+		}
+	}
+}
+
+// §2.3 Schritt 7 + §5.5 Nr.3
+void PhysicsSystem::StoreImpulses()
+{
+	mDiagNormalImpulse = 0.0f; mDiagFrictionImpulse = 0.0f; mDiagFrictionVector = Vec3::sZero(); mDiagNumPoints = 0;
+	for (ContactConstraint &c : mContactConstraints)
+	{
+		for (uint i = 0; i < c.mNumPoints; ++i)
+		{
+			mDiagNormalImpulse += c.mPoints[i].mNormalImpulse;
+			mDiagFrictionImpulse += Sqrt(c.mPoints[i].mTangentImpulse1 * c.mPoints[i].mTangentImpulse1
+			                           + c.mPoints[i].mTangentImpulse2 * c.mPoints[i].mTangentImpulse2);
+			mDiagFrictionVector += c.mTangent1 * c.mPoints[i].mTangentImpulse1 + c.mTangent2 * c.mPoints[i].mTangentImpulse2;
+			if (mDiagNumPoints < 8) mDiagPoints[mDiagNumPoints++] = { c.mPoints[i].mNormalImpulse, c.mPoints[i].mTangentImpulse1, c.mPoints[i].mTangentImpulse2 };
+		}
+		if (c.mCacheIndex == cInvalidIndex || c.mCacheIndex >= mContactCache.size()) continue;
+		CachedContact &cache = mContactCache[c.mCacheIndex];
+		cache.mNumPoints = c.mNumPoints;
+		for (uint i = 0; i < c.mNumPoints; ++i)
+		{
+			cache.mFeatureIDs[i] = c.mPoints[i].mFeatureID;
+			cache.mNormalImpulse[i] = c.mPoints[i].mNormalImpulse;
+			cache.mTangent1Impulse[i] = c.mPoints[i].mTangentImpulse1;
+			cache.mTangent2Impulse[i] = c.mPoints[i].mTangentImpulse2;
+			cache.mFrictionAnchor1[i] = c.mPoints[i].mFrictionAnchor1;
+			cache.mFrictionAnchor2[i] = c.mPoints[i].mFrictionAnchor2;
+			cache.mHasFrictionAnchor[i] = c.mPoints[i].mHasFrictionAnchor ? 1 : 0;
+		}
+		cache.mRollingImpulse = c.mRollingImpulse;
+		cache.mSpinImpulse = c.mSpinImpulse;
+		cache.mSliding = c.mSliding;
+	}
+}
+
+// §4.3 Regel F3: reihenfolgeunabhaengig, in eigener Phase NACH dem Solve,
+// in aufsteigender Reihenfolge des Kontaktpaar-Schluessels.
+void PhysicsSystem::UpdateFrictionState()
+{
+	if (!mSettings.mUseStaticKineticFriction) return;
+	std::vector<uint32> order(mContactConstraints.size());
+	for (uint32 i = 0; i < order.size(); ++i) order[i] = i;
+	std::stable_sort(order.begin(), order.end(), [&](uint32 a, uint32 b)
+	{
+		const CachedContact &ca = mContactCache[mContactConstraints[a].mCacheIndex];
+		const CachedContact &cb = mContactCache[mContactConstraints[b].mCacheIndex];
+		return ca.mKey < cb.mKey;
+	});
+	for (uint32 idx : order)
+	{
+		ContactConstraint &c = mContactConstraints[idx];
+		Body *b1 = c.mBody1, *b2 = c.mBody2;
+		const MotionProperties *mp1 = b1->GetMotionProperties();
+		const MotionProperties *mp2 = b2->GetMotionProperties();
+		// Regel F1: Geschwindigkeit vom ENDE des vorherigen Ticks, nicht die aktuelle.
+		float vt_max = 0.0f;
+		for (uint i = 0; i < c.mNumPoints; ++i)
+		{
+			Vec3 r1 = b1->GetRotation() * c.mPoints[i].mLocalAnchor1;
+			Vec3 r2 = b2->GetRotation() * c.mPoints[i].mLocalAnchor2;
+			Vec3 v1 = mp1 ? mp1->mPrevLinearVelocity + mp1->mPrevAngularVelocity.Cross(r1) : Vec3::sZero();
+			Vec3 v2 = mp2 ? mp2->mPrevLinearVelocity + mp2->mPrevAngularVelocity.Cross(r2) : Vec3::sZero();
+			Vec3 vrel = v2 - v1 - c.mSurfaceVelocity;
+			Vec3 vt = vrel - c.mNormal * vrel.Dot(c.mNormal);
+			vt_max = Max(vt_max, vt.Length());
+		}
+		// §4.1 Hysterese
+		if (!c.mSliding && vt_max > c.mFriction.mBreakVelocity * GetLengthScale()) c.mSliding = true;
+		else if (c.mSliding && vt_max < c.mFriction.mStickVelocity * GetLengthScale()) c.mSliding = false;
+		if (c.mCacheIndex < mContactCache.size()) mContactCache[c.mCacheIndex].mSliding = c.mSliding;
+	}
+}
+
+// §4.2 Regel F1
+void PhysicsSystem::UpdatePrevVelocities()
+{
+	for (BodyID id : mBodyManager.GetActiveBodies())
+	{
+		Body *b = mBodyManager.TryGetBody(id);
+		if (b == nullptr || b->GetMotionProperties() == nullptr) continue;
+		MotionProperties *mp = b->GetMotionProperties();
+		mp->mPrevLinearVelocity = mp->mLinearVelocity;
+		mp->mPrevAngularVelocity = mp->mAngularVelocity;
+	}
+}
+
+// §11.3: Test auf Punktgeschwindigkeit an Shape-Extrempunkten, Island-weit
+void PhysicsSystem::UpdateSleeping(float inDeltaTime)
+{
+	if (!mSettings.mAllowSleeping) return;
+	TLS_PROFILE_FUNCTION();
+	const std::vector<BodyID> &active = mBodyManager.GetActiveBodies();
+	float max_movement = mSettings.mPointVelocitySleepThreshold * GetLengthScale() * mSettings.mTimeBeforeSleep;
+
+	std::vector<uint8> can_sleep(active.size(), 1);
+	for (uint32 i = 0; i < active.size(); ++i)
+	{
+		Body *b = mBodyManager.TryGetBody(active[i]);
+		if (b == nullptr || b->GetMotionProperties() == nullptr) { can_sleep[i] = 0; continue; }
+		if (!b->GetAllowSleeping() || b->IsKinematic()) { can_sleep[i] = 0; continue; }
+		MotionProperties *mp = b->GetMotionProperties();
+		bool reset = false;
+		for (uint p = 0; p < 3; ++p)
+		{
+			Vec3 point = b->GetSleepTestPoint(p);
+			MotionProperties::SleepSphere &s = mp->mSleepTestSpheres[p];
+			if (mp->mSleepTestTimer == 0.0f && s.mRadius == 0.0f) { s.mCenter = point; s.mRadius = 0.0f; continue; }
+			float d = (point - s.mCenter).Length();
+			if (d > s.mRadius)
+			{
+				// Kugel waechst mit; wird sie zu gross, war die Bewegung zu stark
+				s.mRadius = d;
+				if (s.mRadius > max_movement) reset = true;
+			}
+		}
+		if (reset)
+		{
+			mp->ResetSleepTimer();
+			for (uint p = 0; p < 3; ++p) { mp->mSleepTestSpheres[p].mCenter = b->GetSleepTestPoint(p); mp->mSleepTestSpheres[p].mRadius = 0.0f; }
+			can_sleep[i] = 0;
+		}
+		else
+		{
+			mp->mSleepTestTimer += inDeltaTime;
+			if (mp->mSleepTestTimer < mSettings.mTimeBeforeSleep) can_sleep[i] = 0;
+		}
+	}
+
+	// Island-weit: nur wenn ALLE Bodies schlafen koennen
+	std::vector<BodyID> to_deactivate;
+	for (uint island = 0; island < mIslandBuilder.GetNumIslands(); ++island)
+	{
+		const uint32 *begin, *end;
+		mIslandBuilder.GetBodiesInIsland(island, begin, end);
+		bool all = begin != end;
+		for (const uint32 *it = begin; it != end && all; ++it) if (!can_sleep[*it]) all = false;
+		if (!all) continue;
+		for (const uint32 *it = begin; it != end; ++it) to_deactivate.push_back(active[*it]);
+	}
+	std::sort(to_deactivate.begin(), to_deactivate.end());
+	for (auto it = to_deactivate.rbegin(); it != to_deactivate.rend(); ++it)
+	{
+		Body *b = mBodyManager.TryGetBody(*it);
+		if (b != nullptr) mBodyManager.DeactivateBody(b);
+	}
+}
+
+// §11.3 Deferred Event Queue: nie im Solve dispatchen, sortiert nach BodyID-Paar
+void PhysicsSystem::DispatchDeferredEvents()
+{
+	if (mContactListener == nullptr) return;
+	std::stable_sort(mEvents.begin(), mEvents.end(), [](const ContactEvent &a, const ContactEvent &b)
+	{
+		if (!(a.mKey == b.mKey)) return a.mKey < b.mKey;
+		return a.mType < b.mType;
+	});
+	for (const ContactEvent &e : mEvents)
+	{
+		if (e.mType == 2) { mContactListener->OnContactRemoved(e.mKey); continue; }
+		Body *b1 = mBodyManager.TryGetBody(e.mKey.mBody1);
+		Body *b2 = mBodyManager.TryGetBody(e.mKey.mBody2);
+		if (b1 == nullptr || b2 == nullptr || e.mManifoldIndex >= mManifolds.size()) continue;
+		ContactSettings settings;
+		settings.mCombinedFriction = Sqrt(b1->GetFriction() * b2->GetFriction());
+		settings.mCombinedRestitution = Max(b1->GetRestitution(), b2->GetRestitution());
+		if (e.mType == 0) mContactListener->OnContactAdded(*b1, *b2, mManifolds[e.mManifoldIndex], settings);
+		else mContactListener->OnContactPersisted(*b1, *b2, mManifolds[e.mManifoldIndex], settings);
+	}
+	mEvents.clear();
+}
+
+// ---------------------------------------------------------------- Update §2.3
+uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAllocator *inTempAllocator, JobSystem *inJobSystem)
+{
+	TLS_PROFILE_FUNCTION();
+	mUpdateErrors = 0;
+	if (inDeltaTime <= 0.0f || inCollisionSteps == 0) return mUpdateErrors;
+	float step_dt = inDeltaTime / (float)inCollisionSteps;
+
+	for (uint step = 0; step < inCollisionSteps; ++step)
+	{
+		TLS_DET_LOG_U64("tick", 0, mTick);
+		DetLog::SetTick(mTick);
+
+		for (StepListener *l : mStepListeners) l->OnStep(step_dt, *this);
+
+		// 1. Broadphase-Update (Regel D1: single-threaded, feste Reihenfolge)
+		mBroadPhase.UpdateStaticTree();
+		mBroadPhase.UpdateDynamicTree(step_dt);
+
+		// 2. Narrowphase
+		FindCollisions(step_dt, inJobSystem);
+
+		// --- Kontakt-Cache aktualisieren (Warm Start ueber Feature-IDs, §3.3)
+		mPrevContactCache.swap(mContactCache);
+		mContactCache.clear();
+		mContactConstraints.clear();
+		mEvents.clear();
+
+		std::vector<uint32> manifold_order(mManifolds.size());
+		for (uint32 i = 0; i < manifold_order.size(); ++i) manifold_order[i] = i;
+		std::stable_sort(manifold_order.begin(), manifold_order.end(),
+			[&](uint32 a, uint32 b) { return mManifoldKeys[a] < mManifoldKeys[b]; });
+
+		for (uint32 mi : manifold_order)
+		{
+			const ContactManifold &m = mManifolds[mi];
+			const SubShapeIDPair &key = mManifoldKeys[mi];
+			Body *b1 = mBodyManager.TryGetBody(key.mBody1);
+			Body *b2 = mBodyManager.TryGetBody(key.mBody2);
+			if (b1 == nullptr || b2 == nullptr) continue;
+
+			if (mContactListener != nullptr)
+			{
+				EValidateResult vr = mContactListener->OnContactValidate(*b1, *b2, b1->GetPosition(), m);
+				if (vr == EValidateResult::RejectContact || vr == EValidateResult::RejectAllContactsForThisBodyPair) continue;
+			}
+
+			CachedContact cache;
+			cache.mKey = key;
+			cache.mNumPoints = m.mNumPoints;
+
+			// Vorherigen Cache-Eintrag suchen (binaere Suche im sortierten Vektor)
+			auto it = std::lower_bound(mPrevContactCache.begin(), mPrevContactCache.end(), cache);
+			bool found = it != mPrevContactCache.end() && it->mKey == key;
+
+			ContactConstraint c;
+			c.mBody1 = b1; c.mBody2 = b2;
+			PrepareContactConstraint(c, m, step_dt);
+			if (found)
+			{
+				cache.mAge = it->mAge + 1;
+				cache.mSliding = it->mSliding;
+				c.mSliding = it->mSliding;
+				c.mRollingImpulse = it->mRollingImpulse;
+				c.mSpinImpulse = it->mSpinImpulse;
+				// Warm Starting ueber Feature-IDs, NICHT ueber Punktpositionen (§3.3)
+				for (uint i = 0; i < c.mNumPoints; ++i)
+					for (uint j = 0; j < it->mNumPoints; ++j)
+						if (it->mFeatureIDs[j] == c.mPoints[i].mFeatureID)
+						{
+							c.mPoints[i].mNormalImpulse = it->mNormalImpulse[j];
+							c.mPoints[i].mTangentImpulse1 = it->mTangent1Impulse[j];
+							c.mPoints[i].mTangentImpulse2 = it->mTangent2Impulse[j];
+							if (it->mHasFrictionAnchor[j])
+							{
+								c.mPoints[i].mFrictionAnchor1 = it->mFrictionAnchor1[j];
+								c.mPoints[i].mFrictionAnchor2 = it->mFrictionAnchor2[j];
+								c.mPoints[i].mHasFrictionAnchor = true;
+							}
+							break;
+						}
+				mEvents.push_back({ 1, key, mi });
+			}
+			else
+			{
+				mEvents.push_back({ 0, key, mi });
+			}
+			c.mCacheIndex = (uint32)mContactCache.size();
+			mContactCache.push_back(cache);
+			mContactConstraints.push_back(c);
+
+			// Schlafende Bodies aufwecken, wenn sie von einem aktiven getroffen werden
+			if (b1->IsActive() && b2->GetMotionProperties() != nullptr && !b2->IsActive() && !b2->IsStatic()) mBodyManager.ActivateBody(b2);
+			if (b2->IsActive() && b1->GetMotionProperties() != nullptr && !b1->IsActive() && !b1->IsStatic()) mBodyManager.ActivateBody(b1);
+		}
+		// Entfernte Kontakte melden (§11.3)
+		for (const CachedContact &prev : mPrevContactCache)
+		{
+			CachedContact probe; probe.mKey = prev.mKey;
+			auto it = std::lower_bound(mContactCache.begin(), mContactCache.end(), probe);
+			if (it == mContactCache.end() || !(it->mKey == prev.mKey)) mEvents.push_back({ 2, prev.mKey, 0 });
+		}
+		if (mContactConstraints.size() > mSettings.mMaxContactConstraints) mUpdateErrors |= EPhysicsUpdateError_ContactConstraintsFull;
+
+		// 3. Islands
+		BuildIslands();
+		// 4. Graph-Coloring
+		BuildConstraintColors();
+
+		// 5. Substep-Schleife (§2.3)
+		uint num_sub = Max<uint>(1, mSettings.mNumSubSteps);
+		float h = step_dt / (float)num_sub;
+		for (Ref<Constraint> &c : mConstraints) if (c->IsActive()) c->SetupVelocityConstraint(h);
+		for (uint sub = 0; sub < num_sub; ++sub)
+		{
+			IntegrateVelocities(h);                                   // a
+			WarmStartContacts(inJobSystem);                           // b
+			for (uint it = 0; it < mSettings.mNumVelocityIterations; ++it)
+				SolveVelocitySubstep(h, true, inJobSystem);            // c  useBias = true
+			IntegratePositions(h);                                    // d
+			for (uint it = 0; it < mSettings.mNumRelaxIterations; ++it)
+				SolveVelocitySubstep(h, false, inJobSystem);           // e  Relax, Energie zurueckholen
+		}
+		SolvePositions(inJobSystem);   // NGS-Positionskorrektur (ohne Energieeintrag)
+		ApplyRestitution();     // 6
+		StoreImpulses();        // 7
+		UpdateFrictionState();  // §4.3
+
+		// Bounds neu berechnen
+		for (BodyID id : mBodyManager.GetActiveBodies())
+		{
+			Body *b = mBodyManager.TryGetBody(id);
+			if (b != nullptr) b->CalculateWorldSpaceBounds();
+		}
+		UpdateSleeping(step_dt);  // 8
+		UpdatePrevVelocities();   // Regel F1
+		DispatchDeferredEvents(); // 9
+
+		for (BodyID id : mBodyManager.GetActiveBodies())
+		{
+			Body *b = mBodyManager.TryGetBody(id);
+			if (b != nullptr && b->GetMotionProperties() != nullptr)
+			{
+				b->GetMotionProperties()->mForce = Vec3::sZero();
+				b->GetMotionProperties()->mTorque = Vec3::sZero();
+			}
+		}
+		++mTick;
+	}
+	if (inTempAllocator != nullptr && inTempAllocator->HadOverflow()) mUpdateErrors |= EPhysicsUpdateError_ArenaOverflow;
+	return mUpdateErrors;
+}
+
+// ---------------------------------------------------------------- Determinismus §5.4
+uint64 PhysicsSystem::GetStateHash() const
+{
+	uint64 h = cFNVOffsetBasis;
+	std::vector<BodyID> ids;
+	mBodyManager.GetBodyIDs(ids);
+	for (BodyID id : ids)
+	{
+		const Body *b = mBodyManager.TryGetBody(id);
+		if (b == nullptr) continue;
+		h = HashU32(id.GetIndexAndSequenceNumber(), h);
+		h = HashFloat((float)b->GetPosition().x, h); h = HashFloat((float)b->GetPosition().y, h); h = HashFloat((float)b->GetPosition().z, h);
+		h = HashFloat(b->GetRotation().x, h); h = HashFloat(b->GetRotation().y, h);
+		h = HashFloat(b->GetRotation().z, h); h = HashFloat(b->GetRotation().w, h);
+		const MotionProperties *mp = b->GetMotionProperties();
+		if (mp != nullptr)
+		{
+			h = HashFloat(mp->mLinearVelocity.x, h); h = HashFloat(mp->mLinearVelocity.y, h); h = HashFloat(mp->mLinearVelocity.z, h);
+			h = HashFloat(mp->mAngularVelocity.x, h); h = HashFloat(mp->mAngularVelocity.y, h); h = HashFloat(mp->mAngularVelocity.z, h);
+			h = HashU32(mp->mIndexInActiveBodies == cInvalidIndex ? 0u : 1u, h);
+		}
+	}
+	return h;
+}
+
+} // namespace Tls

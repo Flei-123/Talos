@@ -1,0 +1,85 @@
+#!/bin/bash
+# TALOS Build (§12.6). Kein CMake noetig.
+set -e
+cd "$(dirname "$0")"
+
+MODE="${1:-release}"          # debug | release | checked
+JOBS="${JOBS:-$(nproc)}"
+OUT=build
+mkdir -p $OUT/obj
+
+# §5.1: -ffp-contract=off  (FMA-Kontraktion aus)
+# §5.1: KEIN -ffast-math, KEIN -march=native, feste Baseline x86-64-v2 (SSE4.2)
+CXX="${CXX:-g++}"
+COMMON="-std=c++17 -Wall -Wextra -Wno-unused-parameter -ffp-contract=off -fno-math-errno -pthread"
+# -MMD -MP: Header-Abhaengigkeiten mitschreiben. Ohne das wurde eine geaenderte
+# PhysicsSettings.h NICHT neu uebersetzt -> verschiedene Uebersetzungseinheiten
+# sahen unterschiedliche Struct-Layouts (stiller ODR-Bruch, falsche Messwerte).
+DEPFLAGS="-MMD -MP"
+case "$(uname -m)" in
+  x86_64) ARCH="-march=x86-64-v2" ;;
+  aarch64) ARCH="-march=armv8-a" ;;
+  *) ARCH="" ;;
+esac
+DEFS="-DTLS_ENABLE_DETERMINISM_LOG -DTLS_PROFILE -DTLS_DEBUG_RENDERER"
+case "$MODE" in
+  debug)   FLAGS="-O0 -g -DTLS_ENABLE_ASSERTS" ;;
+  checked) FLAGS="-O2 -g -DTLS_ENABLE_ASSERTS" ;;
+  release) FLAGS="-O2" ;;
+  *) echo "Unbekannter Modus: $MODE"; exit 1 ;;
+esac
+[ -n "$TLS_EXTRA" ] && DEFS="$DEFS $TLS_EXTRA"
+
+SRC=$(find Tls TlsC TlsTools -name '*.cpp' | sort)
+TEST_SRC=$(find UnitTests -name '*.cpp' | sort)
+
+echo "TALOS build: mode=$MODE arch=$ARCH jobs=$JOBS"
+# Modus-/Flag-Wechsel erzwingt vollen Neubau
+STAMP="$OUT/obj/.buildflags"
+SIG="$MODE|$COMMON|$ARCH|$FLAGS|$DEFS|$CXX"
+if [ ! -f "$STAMP" ] || [ "$(cat "$STAMP")" != "$SIG" ]; then
+  rm -f $OUT/obj/*.o $OUT/obj/*.d
+  printf '%s' "$SIG" > "$STAMP"
+fi
+PIDS=""
+OBJS=""
+needs_build() {
+  local f="$1" o="$2" d="${2%.o}.d"
+  [ -f "$o" ] || return 0
+  [ "$f" -nt "$o" ] && return 0
+  [ "$0" -nt "$o" ] && return 0
+  [ -f "$d" ] || return 0
+  # Alle im .d gelisteten Header pruefen
+  local h
+  for h in $(sed -e 's/^[^:]*://' -e 's/\\//g' "$d" | tr ' ' '\n' | grep -v '^$'); do
+    [ -f "$h" ] && [ "$h" -nt "$o" ] && return 0
+  done
+  return 1
+}
+compile() {
+  local f="$1"
+  local o="$OUT/obj/$(echo "$f" | tr '/' '_' | sed 's/\.cpp$/.o/')"
+  OBJS="$OBJS $o"
+  if needs_build "$f" "$o"; then
+    ( $CXX $COMMON $DEPFLAGS $ARCH $FLAGS $DEFS -c "$f" -o "$o" ) &
+    PIDS="$PIDS $!"
+    while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n 2>/dev/null || true; done
+  fi
+}
+for f in $SRC $TEST_SRC; do compile "$f"; done
+FAIL=0
+for p in $PIDS; do wait "$p" || FAIL=1; done
+[ $FAIL -eq 1 ] && { echo "BUILD FEHLGESCHLAGEN"; exit 1; }
+
+$CXX $COMMON $ARCH $FLAGS $OBJS -o $OUT/test_talos -pthread
+echo "-> $OUT/test_talos"
+
+# Samples
+for s in Samples/*.cpp; do
+  [ -e "$s" ] || continue
+  name=$(basename "$s" .cpp)
+  LIB_OBJS=$(echo $OBJS | tr ' ' '\n' | grep -v 'UnitTests_' | tr '\n' ' ')
+  $CXX $COMMON $ARCH $FLAGS $DEFS "$s" $LIB_OBJS -o "$OUT/$name" -pthread
+  echo "-> $OUT/$name"
+done
+echo "BUILD OK"

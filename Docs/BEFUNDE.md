@@ -1,0 +1,123 @@
+# TALOS — Befunde aus dem Solver-Debugging
+
+Alles hier ist **gemessen**, nicht geschätzt. Messwerkzeuge liegen in `Samples/`:
+
+- `DiagTower.cpp` — Blockturm, alle Solver-Parameter per Umgebungsvariable.
+- `DiagSlope.cpp` — Kiste auf schiefer Ebene, `BISECT=1` misst den kritischen Winkel.
+
+---
+
+## 1. Test-Framework: vier Tests liefen nie (ODR-Bruch)
+
+`TEST_CASE` legte die Registrierungs-Struct im **globalen** Namensraum an und benannte
+sie nur nach `__LINE__`. Zwei `TEST_CASE` in verschiedenen Dateien auf derselben Zeile
+ergaben damit zwei Klassen gleichen Namens mit unterschiedlichem, implizit `inline`
+definiertem Konstruktor. Der Linker behielt genau einen — ein Test wurde doppelt
+registriert, der andere **nie ausgeführt**.
+
+Betroffen: *eigene Trigonometrie*, *Freier Fall*, *ParallelFor*, *Swing/Twist*.
+Fix: anonymer Namespace (interne Bindung).
+
+## 2. Build-System: keine Header-Abhängigkeiten
+
+`build.sh` verglich nur `.cpp` gegen `.o`. Eine geänderte `PhysicsSettings.h` löste
+keinen Neubau aus → verschiedene Übersetzungseinheiten sahen **unterschiedliche
+Struct-Layouts**. Stiller ODR-Bruch, verfälschte Messwerte.
+Fix: `-MMD -MP` + Auswertung der `.d`-Dateien, plus voller Neubau bei Flag-Wechsel.
+
+## 3. Rollback war nicht bit-identisch (Z2)
+
+`SaveState` schrieb die **Reibungsanker** (§13.8) nicht mit, obwohl `StoreImpulses`
+sie schreibt und das Warm-Starting sie im nächsten Schritt liest. Snapshot-Version
+auf `0x544c5302` angehoben.
+
+## 4. Turm-Kollaps: Positions-Pass löste Manifold-Punkte sequentiell
+
+`SolveContactPosition` wandte die Korrektur der 4 Punkte **nacheinander** an; Punkt 2
+sah bereits die von Punkt 1 erzeugte Drehung. Pro Iteration blieb ein systematisches
+Restdrehmoment, das sich über die Stockwerke aufsummierte.
+
+Messung: mit abgeschaltetem Positions-Pass war der Turm bei n=40 stabil, mit
+Positions-Pass knickte er ab ~15 Blöcken reproduzierbar seitlich weg.
+Fix: Jacobi innerhalb des Manifolds (wie im Geschwindigkeits-Solver).
+
+## 5. Durchdringung eines Stapels — Modell und Konsequenz
+
+Gemessene Ruhe-Durchdringung pro Kontakt: `|s| = V / (h·ω²)`, also **∝ Last** und
+**∝ 1/hertz²**, **unabhängig von der Dämpfung**. Gesamtsenkung ≈ `n(n+1)/2 · g/ω²`.
+
+Belege (n=10, 3600 Ticks): hertz 15/30/60/120 → 0.1300 / 0.0363 / 0.0092 / 0.0023
+(jede Verdopplung ÷3.96 ≈ ÷4 = 1/ω²). Dämpfung 1…20 → 0.0371…0.0354 (kein Effekt).
+
+Der NGS-Positions-Pass kann das **nicht** beheben: der weiche Geschwindigkeits-Bias
+stellt dieselbe Gleichgewichts-Durchdringung im nächsten Frame wieder her
+(POSIT 0→20 bei Baumgarte 1.0: 0.352 → 0.307, also 13 %).
+
+### Steifigkeitskappe war falsch herum
+`hertz = min(mContactHertz, 0.25/h)` **danach** `*= 2` für statische Kontakte —
+damit lag die Federfrequenz über der Stabilitätsgrenze des impliziten Schemas.
+Mit `mContactHertz = 60` flog der Turm bei n=10 und n=20 reproduzierbar auseinander.
+Fix: erst verdoppeln, dann kappen. Danach ist `mContactHertz = 60` (= die Kappe bei
+4 Substeps @ 60 Hz) der steifste **stabile** Wert.
+
+Ergebnis 30-Block-Turm: Senkung **0.347 m → 0.095 m**, stabil bis n=30.
+
+## 6. Test-Fehler: Kiste startete in der Rampe
+
+`BoxSlidesOnSlope` setzte die Kiste auf `up * 0.5`. Die Rampe steht aber bei
+`(0,-0.5,0)` mit Halbdicke 0.5 und ist um den **Ursprung** gedreht — ihre Oberfläche
+liegt bei `(0,-0.5,0) + 0.5·up`. Die Kiste startete je nach Winkel bis **0.107 m tief
+in der Rampe**; der gemessene „Rutschweg" war das Herausdrücken entlang der Normalen
+(0.00880 / 0.05079 / 0.10680 — exakt `1 − cos θ` mal 0.5).
+
+## 7. Reibungskegel war ein Quadrat
+
+`mTangentImpulse1/2` wurden **je Achse einzeln** geklammert. In diagonaler Richtung
+erlaubte das bis zu `√2·µ·Pn`; eine Kiste klebte deutlich oberhalb von `atan(µ)`.
+Fix: Kreis-Klammerung auf `|(t1,t2)| ≤ µ·Pn`.
+
+## 8. Anisotrope Tangentialmasse — der eigentliche Reibungsfehler
+
+Nach 7 hielt eine Kiste erst **0.81° unterhalb** von `atan(0.8)` (µ_eff = 0.777).
+Diagnose über `mDiagPoints`: **jeder** Punkt lag exakt am Kegelrand
+(`|Pt_i| = µ·Pn_i`), die **vektorielle** Summe aber nur bei `0.944·µ·Pn` — die
+Richtungen lagen bis zu **39° auseinander**.
+
+Ursache: `EffectiveMass(t1) ≠ EffectiveMass(t2)`. Das Inkrement
+`new_k = alt_k − m_k·v_k` zeigt dann nicht entgegen dem Schlupf, und die
+Kreis-Klammerung behält die Schieflage bei. Coulomb-Reibung ist aber **isotrop**
+in der Kontaktebene.
+
+Fix: `mTangentMassMode = 1` → `m_t1 = m_t2 = min(m_t1, m_t2)`.
+
+| µ | atan(µ) | vorher | nachher |
+|---|---------|--------|---------|
+| 0.1 | 5.711° | +0.061° | +0.062° |
+| 0.2 | 11.310° | +0.044° | +0.060° |
+| 0.3 | 16.699° | −0.028° | +0.056° |
+| 0.5 | 26.565° | −0.364° | +0.046° |
+| 0.8 | 38.660° | **−0.808°** | **+0.037°** |
+| 1.0 | 45.000° | −0.480° | −0.037° |
+
+Abgesichert durch `S5 Reibung / Gemessener kritischer Winkel == atan(mu) auf 0.2 Grad`.
+
+### Widerlegte Hypothesen (gemessen, verworfen)
+- **Gauss-Seidel statt Jacobi in Normalenrichtung**: seitliches Wegknicken sofort.
+- **Jacobi-Reibung**: kritischer Winkel −1.62° statt −0.81°.
+- **Gemeinsame Schlupfrichtung pro Manifold**: −3.94°.
+- **Gesättigte Reibung exakt entgegen dem Schlupf**: bis −14°, weil „gesättigt"
+  auch beim Haften transient auftritt.
+- **Reibungsanker als Ursache**: `FANCHOR=0` ändert nichts (sie werden bei
+  Sättigung jede Iteration zurückgesetzt und sind dort wirkungslos).
+
+---
+
+## Offen
+
+1. **Langzeit-Instabilität ohne Sleeping.** Mit `mAllowSleeping = false` steht ein
+   30-Block-Turm ~540–780 Ticks still (`max_r < 1e-5`) und kippt dann. Ein
+   diskreter Anstoß (v springt in einem Tick von 4e-4 auf 6e-2) startet das.
+   Mit Sleeping schläft der Turm vorher ein, deshalb schlägt kein Test an.
+2. **n=40 kippt** (n≤30 stabil). Grenze der aktuellen Steifigkeit.
+3. `mApplyGyroscopicForce = false` ändert nichts — Pfad prüfen.
+4. Reibungsanker (§13.8) sind bei gesättigten Kontakten faktisch wirkungslos.
