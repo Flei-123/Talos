@@ -2,6 +2,7 @@
 // Ohne dieses Pruning ist SAT fuer komplexe Hulls untragbar:
 // 32-Punkt-Hull -> 7.921 Edge-Edge-Achsen gegenueber 59 Face-Achsen.
 #pragma once
+#include <atomic>
 #include "../Collision/Shape/ConvexShape.h"
 
 namespace Tls {
@@ -66,7 +67,8 @@ TLS_INLINE float ProjectEdges(const Vec3 &inPA, const Vec3 &inEA, const Vec3 &in
 // Edge-Edge-Achsen mit Gauss-Map-Pruning
 TLS_INLINE EdgeQuery QueryEdgeDirections(const Polyhedron &inA, const Polyhedron &inB,
                                          const std::vector<Vec3> &inBVerts, const std::vector<Vec3> &inBFaceNormals,
-                                         const Vec3 &inCentroidA, uint64 *outTested = nullptr, uint64 *outTotal = nullptr)
+                                         const Vec3 &inCentroidA,
+                                         std::atomic<uint64> *outTested = nullptr, std::atomic<uint64> *outTotal = nullptr)
 {
 	EdgeQuery q;
 	for (uint ia = 0; ia < inA.GetNumEdges(); ++ia)
@@ -86,11 +88,11 @@ TLS_INLINE EdgeQuery QueryEdgeDirections(const Polyhedron &inA, const Polyhedron
 			Vec3 dir_b = qb - pb;
 			Vec3 ub = inBFaceNormals[eb.mF0];
 			Vec3 vb = inBFaceNormals[eb.mF1];
-			if (outTotal) ++*outTotal;
+			if (outTotal) outTotal->fetch_add(1, std::memory_order_relaxed);
 
 			// Gauss-Map-Pruning
 			if (!IsMinkowskiFace(ua, va, -dir_a, -ub, -vb, -dir_b)) continue;
-			if (outTested) ++*outTested;
+			if (outTested) outTested->fetch_add(1, std::memory_order_relaxed);
 
 			Vec3 n;
 			float sep = ProjectEdges(pa, dir_a, pb, dir_b, inCentroidA, n);

@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 
 MODE="${1:-release}"          # debug | release | checked
 JOBS="${JOBS:-$(nproc)}"
-OUT=build
+OUT=build${TLS_OUT_SUFFIX:-}
 mkdir -p $OUT/obj
 
 # §5.1: -ffp-contract=off  (FMA-Kontraktion aus)
@@ -26,6 +26,11 @@ case "$MODE" in
   debug)   FLAGS="-O0 -g -DTLS_ENABLE_ASSERTS" ;;
   checked) FLAGS="-O2 -g -DTLS_ENABLE_ASSERTS" ;;
   release) FLAGS="-O2" ;;
+  # §12.4/S15: ThreadSanitizer. Faengt genau die Klasse Fehler, die A19 war
+  # (Gelenke schlafender Bodies im selben Farbtopf -> gleichzeitiger Zugriff).
+  tsan)    FLAGS="-O1 -g -fsanitize=thread -DTLS_ENABLE_ASSERTS"; CXX="${CXX:-g++}" ;;   # clang-14 hat hier keine TSan-Runtime, gcc-12 schon
+  asan)    FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTLS_ENABLE_ASSERTS" ;;
+  scalar)  FLAGS="-O2 -DTLS_MATH_FORCE_SCALAR" ;;   # §5.1: skalarer Referenzpfad
   *) echo "Unbekannter Modus: $MODE"; exit 1 ;;
 esac
 [ -n "$TLS_EXTRA" ] && DEFS="$DEFS $TLS_EXTRA"

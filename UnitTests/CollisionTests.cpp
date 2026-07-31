@@ -129,14 +129,14 @@ TEST_CASE("S6 ConvexHull", "Gauss-Map-Pruning eliminiert die Mehrheit der Edge-P
 	auto r = ConvexHullShape::sCreate(pts);
 	REQUIRE(r.IsValid());
 	Ref<ConvexHullShape> h = r.Get();
-	gSATStats = SATStats();
+	gSATStats.Reset();
 	ContactManifold m;
 	CollideConvexVsConvex(*h, T(Vec3::sZero()), Vec3::sOne(), *h, T(Vec3(0, 1.5f, 0)), Vec3::sOne(), 0.05f, m);
-	CHECK(gSATStats.mEdgePairsTotal > 1000);
-	double ratio = (double)gSATStats.mEdgePairsTested / (double)gSATStats.mEdgePairsTotal;
+	CHECK(gSATStats.GetTotal() > 1000);
+	double ratio = (double)gSATStats.GetTested() / (double)gSATStats.GetTotal();
 	CHECK_MSG(ratio < 0.25, "Pruning muss die ueberwiegende Mehrheit eliminieren");
 	std::printf("\n      Edge-Paare: %llu von %llu getestet (%.1f %%) ",
-		(unsigned long long)gSATStats.mEdgePairsTested, (unsigned long long)gSATStats.mEdgePairsTotal, 100.0 * ratio);
+		(unsigned long long)gSATStats.GetTested(), (unsigned long long)gSATStats.GetTotal(), 100.0 * ratio);
 }
 
 TEST_CASE("S6 ConvexHull", "Fuzzing: degenerierte Punktwolken -> kein Crash, kein Haenger (Z7)")

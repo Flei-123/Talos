@@ -304,4 +304,14 @@ sofort, weil sie rückwirkend teuer ist und der Code nicht.
 
 ---
 
-*Fortsetzung folgt mit S15 ff.*
+## A20 — Datenrennen in den Gauss-Map-Statistikzaehlern **[I, behoben]**
+
+| | |
+|---|---|
+| **Gefunden durch** | S15: ThreadSanitizer-Lauf (`build.sh tsan`, gcc-12 — clang-14 hat hier keine TSan-Runtime). **2 Meldungen**, beide dieselbe Ursache. |
+| **Ursache** | `gSATStats` (Diagnosezaehler fuer die Pruning-Rate, §3.2) wurde aus der **parallelen Narrowphase** heraus mit `++` hochgezaehlt — klassisches Datenrennen, harmlose Wirkung (Zaehlerstand), aber genau die Fehlerklasse, die TSan finden soll. |
+| **Behoben** | `SATStats`-Felder sind jetzt `std::atomic<uint64>`, Zugriff `relaxed` (reine Diagnosezahlen, keine Synchronisation; §6.5 verbietet nur FLOAT-Atomics). Test-API: `Reset()/GetTested()/GetTotal()`. |
+| **Verifikation S15** | Vier Konfigurationen, je **94 Faelle, 0 Fehler**: release, **TSan (0 Warnungen)**, **ASan+UBSan (0 Reports)**, **skalarer Referenzpfad** (`TLS_MATH_FORCE_SCALAR`, neu in `build.sh`). |
+| **Test-Hygiene** | Der Sleeping-Budget-Test (Z5, 0.5 ms/Tick) misst unter Sanitizern die Sanitizer, nicht den Solver — Budget dort jetzt ausgesetzt (Compile-Zeit-Erkennung `__SANITIZE_*`/`__has_feature`). |
+
+*Fortsetzung folgt mit S16 ff.*

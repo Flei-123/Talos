@@ -1,5 +1,6 @@
 // Tls/Collision/ContactManifold.h — One-Shot-Manifold (§3.3)
 #pragma once
+#include <atomic>
 #include "Shape/ConvexShape.h"
 
 namespace Tls {
@@ -40,7 +41,18 @@ bool CollideConvexVsConvex(const ConvexShape &inShape1, const Mat44 &inTransform
                            float inMaxSeparation, ContactManifold &outManifold);
 
 // Statistikzaehler fuer den Gauss-Map-Nachweis (§3.2 Tabelle)
-struct SATStats { uint64 mEdgePairsTested = 0; uint64 mEdgePairsTotal = 0; };
+// §3.2 Diagnose der Gauss-Map-Pruning-Rate. Die Narrowphase laeuft PARALLEL,
+// also muessen die Zaehler atomar sein — ThreadSanitizer hat hier ein echtes
+// Datenrennen gemeldet. Relaxed reicht: es sind Diagnosezahlen, keine
+// Synchronisation, und §6.5 verbietet nur FLOAT-Atomics.
+struct SATStats
+{
+	std::atomic<uint64> mEdgePairsTested { 0 };
+	std::atomic<uint64> mEdgePairsTotal { 0 };
+	void Reset() { mEdgePairsTested.store(0, std::memory_order_relaxed); mEdgePairsTotal.store(0, std::memory_order_relaxed); }
+	uint64 GetTested() const { return mEdgePairsTested.load(std::memory_order_relaxed); }
+	uint64 GetTotal() const { return mEdgePairsTotal.load(std::memory_order_relaxed); }
+};
 extern SATStats gSATStats;
 
 } // namespace Tls

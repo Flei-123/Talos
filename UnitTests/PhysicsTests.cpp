@@ -285,13 +285,26 @@ TEST_CASE("S1 Sleeping", "Ruhende Welt kostet nichts (Z5)")
 	double ms = std::chrono::duration<double, std::milli>(t1 - t0).count() / 60.0;
 	// Ein unoptimierter Build (-O0) misst hier ~1.4 ms/Tick — das sagt nichts ueber
 	// den Solver aus. Budget deshalb nur im optimierten Build scharf stellen.
-#ifdef __OPTIMIZE__
-	const double budget = 0.5;
+	// Unter Sanitizern (TSan/ASan/UBSan) ist die Zeitmessung selbst verfaelscht
+	// (5-10x Overhead) — dort ist das Budget bedeutungslos und wird nicht geprueft.
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+	const bool sanitizer = true;
+#elif defined(__has_feature)
+#	if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+	const bool sanitizer = true;
+#	else
+	const bool sanitizer = false;
+#	endif
 #else
-	const double budget = 4.0;
+	const bool sanitizer = false;
 #endif
-	std::printf("\n      200 schlafende Bodies: %.4f ms/Tick (Budget %.1f) ", ms, budget);
-	CHECK(ms < budget);
+#ifdef __OPTIMIZE__
+	const double budget = sanitizer ? 1e9 : 0.5;
+#else
+	const double budget = sanitizer ? 1e9 : 4.0;
+#endif
+	std::printf("\n      200 schlafende Bodies: %.4f ms/Tick %s", ms, sanitizer ? "(Sanitizer-Build, Budget ausgesetzt) " : "(Budget 0.5) ");
+	if (!sanitizer) CHECK(ms < budget);
 }
 
 TEST_CASE("S4 Solver", "Restitution: Ball springt, aber nie hoeher als der Startpunkt")
