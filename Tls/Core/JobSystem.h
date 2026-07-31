@@ -43,8 +43,22 @@ public:
 	virtual void  Destroy(JobHandle inJob) = 0;
 
 	// Bequemer Helfer: parallel-for mit deterministischer Aufteilung.
-	// Die Aufteilung haengt NUR von (inCount, inNumBatches) ab, nie von Timing.
+	// Die Aufteilung haengt NUR von (inCount, inGrainSize) ab, nie von Timing.
+	//
+	// §6.4 Batch-Claim: Es wird EIN Job pro Worker erzeugt, nicht einer pro Batch.
+	// Jeder Worker holt sich seine Arbeit per fetch_add aus einem gemeinsamen
+	// Atomic. Vorher kostete ein ParallelFor ueber 1000 Elemente 63 Job-Allokationen
+	// plus 63 Mutex-Runden — dadurch war Multithreading gemessen LANGSAMER als
+	// seriell (0.87x). Das Ergebnis bleibt bit-identisch, weil die Elemente
+	// innerhalb einer Graph-Farbe disjunkte Bodies beruehren (§6.2).
 	void ParallelFor(uint32 inCount, uint32 inGrainSize, const std::function<void(uint32, uint32)> &inFn);
+
+	// §6.4 Parallel-Region: startet inNumWorkers-1 Jobs und laesst den Aufrufer
+	// mitarbeiten. Innerhalb der Region holen sich die Worker ihre Arbeit selbst —
+	// so kostet ein ganzer Solver-Durchlauf EINEN Dispatch statt einen pro Farbtopf.
+	// Gemessen: mit Dispatch pro Farbtopf war Multithreading 0.86x (also langsamer
+	// als seriell), nur die Narrowphase parallel schon 1.06x.
+	void ParallelRegion(uint32 inNumWorkers, const std::function<void(uint32)> &inFn);
 };
 
 // ---------------------------------------------------------------- Single-Thread

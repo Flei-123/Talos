@@ -104,8 +104,14 @@ void PhysicsSystem::FindCollisions(float inDeltaTime, JobSystem *inJobSystem)
 
 	float speculative = mSettings.mUseSpeculativeContacts ? mSettings.mSpeculativeContactDistance * sLengthScale : 0.0f;
 
-	// Pro Paar in fester Reihenfolge sammeln -> deterministisch, auch parallel
-	std::vector<std::vector<ContactManifold>> per_pair(mBodyPairs.size());
+	// Pro Paar in fester Reihenfolge sammeln -> deterministisch, auch parallel.
+	// §6.6: Der Puffer ist ein Member und behaelt seine Kapazitaet — vorher wurde
+	// hier PRO TICK ein vector<vector<>> mit einer Allokation je Body-Paar gebaut
+	// (bei 500 Koerpern ueber 2000 malloc/free pro Tick, dazu Allokator-Contention
+	// zwischen den Worker-Threads).
+	if (mPerPairManifolds.size() < mBodyPairs.size()) mPerPairManifolds.resize(mBodyPairs.size());
+	for (size_t i = 0; i < mBodyPairs.size(); ++i) mPerPairManifolds[i].clear();
+	std::vector<std::vector<ContactManifold>> &per_pair = mPerPairManifolds;
 	auto Process = [&](uint32 begin, uint32 end)
 	{
 		for (uint32 i = begin; i < end; ++i)

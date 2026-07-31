@@ -1,4 +1,5 @@
 #include "Core.h"
+#include <atomic>
 #include "Assert.h"
 #include "Memory.h"
 #include "DetLog.h"
@@ -178,14 +179,38 @@ void JobSystem::ParallelFor(uint32 inCount, uint32 inGrainSize, const std::funct
 	uint32 max_conc = (uint32)GetMaxConcurrency();
 	if (num_batches <= 1 || max_conc <= 1) { inFn(0, inCount); return; }
 
-	std::vector<JobHandle> jobs;
-	jobs.reserve(num_batches);
-	for (uint32 b = 0; b < num_batches; ++b)
+	// §6.4: EIN Job pro Worker, Arbeit per Atomic-Batch-Claim.
+	uint32 num_workers = max_conc < num_batches ? max_conc : num_batches;
+	std::atomic<uint32> next_batch { 0 };
+	auto worker = [&]()
 	{
-		uint32 begin = b * grain;
-		uint32 end = begin + grain; if (end > inCount) end = inCount;
-		jobs.push_back(CreateJob("ParallelFor", [&inFn, begin, end]() { inFn(begin, end); }, 0));
-	}
+		for (;;)
+		{
+			uint32 b = next_batch.fetch_add(1, std::memory_order_relaxed);
+			if (b >= num_batches) break;
+			uint32 begin = b * grain;
+			uint32 end = begin + grain; if (end > inCount) end = inCount;
+			inFn(begin, end);
+		}
+	};
+
+	std::vector<JobHandle> jobs;
+	jobs.reserve(num_workers - 1);
+	for (uint32 i = 1; i < num_workers; ++i) jobs.push_back(CreateJob("ParallelFor", worker, 0));
+	worker();                                  // der aufrufende Thread arbeitet mit
+	WaitFor(jobs);
+	for (JobHandle j : jobs) Destroy(j);
+}
+
+void JobSystem::ParallelRegion(uint32 inNumWorkers, const std::function<void(uint32)> &inFn)
+{
+	uint32 max_conc = (uint32)GetMaxConcurrency();
+	uint32 n = inNumWorkers < max_conc ? inNumWorkers : max_conc;
+	if (n <= 1) { inFn(0); return; }
+	std::vector<JobHandle> jobs;
+	jobs.reserve(n - 1);
+	for (uint32 i = 1; i < n; ++i) jobs.push_back(CreateJob("Region", [&inFn, i]() { inFn(i); }, 0));
+	inFn(0);
 	WaitFor(jobs);
 	for (JobHandle j : jobs) Destroy(j);
 }

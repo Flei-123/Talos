@@ -5,6 +5,8 @@
 #include "IslandBuilder.h"
 #include "../Collision/ContactManifold.h"
 #include "Constraints/Constraint.h"
+#include <atomic>
+#include <functional>
 #include "../Core/JobSystem.h"
 #include "../Core/Memory.h"
 #include "../Core/Stream.h"
@@ -190,6 +192,7 @@ public:
 	const std::vector<ContactConstraint> &GetContactConstraints() const { return mContactConstraints; }
 	uint GetNumIslands() const { return mIslandBuilder.GetNumIslands(); }
 	uint GetNumColors() const { return mNumColors; }
+	const std::vector<uint32> &GetColor(uint inIndex) const { return mColors[inIndex]; }
 	uint GetNumOverflowConstraints() const { return (uint)mOverflowConstraints.size(); }
 	const std::vector<uint32> &GetColorSizes() const { return mColorSizes; }
 
@@ -243,6 +246,13 @@ private:
 	void FindCollisions(float inDeltaTime, JobSystem *inJobSystem);
 	void BuildIslands();
 	void BuildConstraintColors();
+	// §6.4: alle Farbtoepfe in EINER Parallel-Region, Batch-Claim per Atomic,
+	// Spin-Barriere zwischen den Toepfen (Farbe N+1 darf erst laufen, wenn N fertig
+	// ist — sonst schreiben zwei Threads denselben Body).
+	void RunColors(JobSystem *inJobSystem, const std::function<void(uint32)> &inSolveItem);
+	static constexpr uint cMaxRuntimeColors = 64;
+	std::atomic<uint32> mColorNextBatch[cMaxRuntimeColors];
+	std::atomic<uint32> mColorDoneBatches[cMaxRuntimeColors];
 	void SolveVelocitySubstep(float inSubDeltaTime, bool inUseBias, JobSystem *inJobSystem);
 	void WarmStartContacts(JobSystem *inJobSystem);
 	void IntegrateVelocities(float inSubDeltaTime);
@@ -283,6 +293,8 @@ private:
 	std::vector<BroadPhase::BodyPair>  mBodyPairs;
 	std::vector<ContactManifold>       mManifolds;
 	std::vector<SubShapeIDPair>        mManifoldKeys;
+	// §6.6: null malloc im Tick — diese Puffer behalten ihre Kapazitaet ueber Ticks.
+	std::vector<std::vector<ContactManifold>> mPerPairManifolds;
 	std::vector<ContactConstraint>     mContactConstraints;
 	std::vector<CachedContact>         mContactCache;      // sortiert nach Key
 	std::vector<CachedContact>         mPrevContactCache;

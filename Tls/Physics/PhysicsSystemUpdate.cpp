@@ -6,6 +6,7 @@
 #include "../Core/DetLog.h"
 #include "../Core/Hash.h"
 #include <algorithm>
+#include <thread>
 
 namespace Tls {
 
@@ -45,7 +46,10 @@ void PhysicsSystem::BuildConstraintColors()
 	TLS_PROFILE_FUNCTION();
 	uint num_active = (uint)mBodyManager.GetActiveBodies().size();
 	std::vector<uint32> body_color_mask(num_active, 0);
-	mColors.assign(mSettings.mMaxConstraintColors, {});
+	// §6.6: assign() zerstoert die inneren Vektoren und gibt ihren Speicher frei.
+	// Stattdessen nur leeren — die Kapazitaet bleibt ueber die Ticks erhalten.
+	if (mColors.size() < mSettings.mMaxConstraintColors) mColors.resize(mSettings.mMaxConstraintColors);
+	for (std::vector<uint32> &c : mColors) c.clear();
 	mOverflowConstraints.clear();
 	mNumColors = 0;
 
@@ -143,77 +147,94 @@ void PhysicsSystem::IntegratePositions(float h)
 	}
 }
 
+
+// §6.4 Farbtopf-Laeufer: EINE Parallel-Region fuer alle Farbtoepfe.
+// Batch-Claim per fetch_add, danach Spin-Barriere bis der Topf komplett ist.
+// Die Reihenfolge INNERHALB eines Topfes ist egal (Graph-Coloring garantiert
+// disjunkte Bodies, §6.2), zwischen den Toepfen nicht — daher die Barriere.
+void PhysicsSystem::RunColors(JobSystem *inJobSystem, const std::function<void(uint32)> &inSolveItem)
+{
+	const uint32 grain = 64;
+	uint num_colors = Min<uint>(mNumColors, cMaxRuntimeColors);
+
+	uint32 total_items = 0;
+	for (uint c = 0; c < num_colors; ++c) total_items += (uint32)mColors[c].size();
+
+	// Zu wenig Arbeit oder kein Job-System: seriell, spart den Dispatch komplett.
+	if (inJobSystem == nullptr || total_items < 256 || inJobSystem->GetMaxConcurrency() <= 1)
+	{
+		for (uint c = 0; c < num_colors; ++c)
+			for (uint32 item : mColors[c]) inSolveItem(item);
+		for (uint32 item : mOverflowConstraints) inSolveItem(item);
+		return;
+	}
+
+	for (uint c = 0; c < num_colors; ++c)
+	{
+		mColorNextBatch[c].store(0, std::memory_order_relaxed);
+		mColorDoneBatches[c].store(0, std::memory_order_relaxed);
+	}
+
+	uint32 workers = (uint32)inJobSystem->GetMaxConcurrency();
+	inJobSystem->ParallelRegion(workers, [&](uint32)
+	{
+		for (uint c = 0; c < num_colors; ++c)
+		{
+			const std::vector<uint32> &items = mColors[c];
+			uint32 count = (uint32)items.size();
+			uint32 num_batches = (count + grain - 1) / grain;
+			for (;;)
+			{
+				uint32 b = mColorNextBatch[c].fetch_add(1, std::memory_order_relaxed);
+				if (b >= num_batches) break;
+				uint32 begin = b * grain;
+				uint32 end = begin + grain; if (end > count) end = count;
+				for (uint32 i = begin; i < end; ++i) inSolveItem(items[i]);
+				mColorDoneBatches[c].fetch_add(1, std::memory_order_release);
+			}
+			// Barriere: erst weiter, wenn dieser Topf komplett abgearbeitet ist
+			while (mColorDoneBatches[c].load(std::memory_order_acquire) < num_batches)
+				std::this_thread::yield();
+		}
+	});
+
+	// §6.2 Overflow-Farbe: seriell, nach allen Toepfen
+	for (uint32 item : mOverflowConstraints) inSolveItem(item);
+}
+
 void PhysicsSystem::WarmStartContacts(JobSystem *inJobSystem)
 {
 	if (!mSettings.mUseWarmStarting) return;
-	for (uint c = 0; c < mNumColors; ++c)
-		for (uint32 item : mColors[c])
-		{
-			if (item & cConstraintBit) mConstraints[item & ~cConstraintBit]->WarmStartVelocityConstraint(1.0f);
-			else WarmStartContact(mContactConstraints[item]);
-		}
-	for (uint32 item : mOverflowConstraints)
+	RunColors(inJobSystem, [this](uint32 item)
 	{
 		if (item & cConstraintBit) mConstraints[item & ~cConstraintBit]->WarmStartVelocityConstraint(1.0f);
 		else WarmStartContact(mContactConstraints[item]);
-	}
+	});
 }
 
 void PhysicsSystem::SolveVelocitySubstep(float h, bool inUseBias, JobSystem *inJobSystem)
 {
-	// Innerhalb einer Farbe sind die Schreibmengen disjunkt -> parallel und bit-exakt (§6.2)
-	for (uint c = 0; c < mNumColors; ++c)
-	{
-		const std::vector<uint32> &items = mColors[c];
-		auto Solve = [&](uint32 begin, uint32 end)
-		{
-			for (uint32 i = begin; i < end; ++i)
-			{
-				uint32 item = items[i];
-				if (item & cConstraintBit) mConstraints[item & ~cConstraintBit]->SolveVelocityConstraint(h, inUseBias);
-				else SolveContact(mContactConstraints[item], h, inUseBias);
-			}
-		};
-		if (inJobSystem != nullptr && items.size() > 128) inJobSystem->ParallelFor((uint32)items.size(), 64, Solve);
-		else if (!items.empty()) Solve(0, (uint32)items.size());
-	}
-	// Overflow seriell (§6.2)
-	for (uint32 item : mOverflowConstraints)
+	TLS_PROFILE_FUNCTION();
+	RunColors(inJobSystem, [this, h, inUseBias](uint32 item)
 	{
 		if (item & cConstraintBit) mConstraints[item & ~cConstraintBit]->SolveVelocityConstraint(h, inUseBias);
 		else SolveContact(mContactConstraints[item], h, inUseBias);
-	}
+	});
 }
 
 void PhysicsSystem::SolvePositions(JobSystem *inJobSystem)
 {
 	if (mSettings.mNumPositionIterations == 0) return;
+	TLS_PROFILE_FUNCTION();
 	for (ContactConstraint &c : mContactConstraints)
 		for (uint i = 0; i < c.mNumPoints; ++i) c.mPoints[i].mPositionImpulse = 0.0f;
 	float baumgarte = mSettings.mBaumgarte;
 	for (uint it = 0; it < mSettings.mNumPositionIterations; ++it)
-	{
-		for (uint col = 0; col < mNumColors; ++col)
-		{
-			const std::vector<uint32> &items = mColors[col];
-			auto Solve = [&](uint32 begin, uint32 end)
-			{
-				for (uint32 i = begin; i < end; ++i)
-				{
-					uint32 item = items[i];
-					if (item & cConstraintBit) mConstraints[item & ~cConstraintBit]->SolvePositionConstraint(1.0f / 60.0f, baumgarte);
-					else SolveContactPosition(mContactConstraints[item], baumgarte);
-				}
-			};
-			if (inJobSystem != nullptr && items.size() > 128) inJobSystem->ParallelFor((uint32)items.size(), 64, Solve);
-			else if (!items.empty()) Solve(0, (uint32)items.size());
-		}
-		for (uint32 item : mOverflowConstraints)
+		RunColors(inJobSystem, [this, baumgarte](uint32 item)
 		{
 			if (item & cConstraintBit) mConstraints[item & ~cConstraintBit]->SolvePositionConstraint(1.0f / 60.0f, baumgarte);
 			else SolveContactPosition(mContactConstraints[item], baumgarte);
-		}
-	}
+		});
 }
 
 // §2.3 Schritt 6: Restitution einmal am Ende, separat.

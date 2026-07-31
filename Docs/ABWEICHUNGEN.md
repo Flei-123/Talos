@@ -117,4 +117,33 @@ hatte nur ein manuelles `Sort()` — Regel Q2 verlangt aber, dass die Ergebnisse
 
 ---
 
-*Fortsetzung folgt mit S12 ff.*
+## A12 — „≥ 5× Speedup auf 8 Kernen" ist auf dieser Maschine nicht prüfbar **[E]**
+
+| | |
+|---|---|
+| **EDD** | §18 S12 Abnahme: „**Bit-identisch bei 1..16 Threads.** ≥ 5× Speedup auf 8 Kernen." |
+| **Erfüllt** | Bit-Identität: **ja**, Hash `ef32da59106b7473` identisch über seriell + 9 Thread-Konfigurationen (1/2/3/4/5/7/8/11/16). |
+| **Nicht prüfbar** | Der Server hat **4 Kerne** und läuft geteilt. Gemessen ~0,95–1,05× auf einer Szene mit 478 Körpern — die ist allerdings broadphase-/narrowphase-dominiert, nicht solver-dominiert. |
+| **Entscheidung nötig** | Messung auf 8+ Kernen nachholen (z. B. auf FLEI-ONE, Ryzen 7 3800X mit 8 Kernen) und dann bewerten. |
+
+## A13 — Job-Dispatch pro Farbtopf machte Multithreading **langsamer** **[I, behoben]**
+
+| | |
+|---|---|
+| **Gemessen** | Mit Dispatch pro Farbtopf: **0,86×** (also langsamer als seriell). Mit seriellem Solver und nur paralleler Narrowphase: **1,06×**. Damit war der Dispatch eindeutig als Ursache belegt. |
+| **Ursache** | Pro Tick liefen über 100 `ParallelFor`-Aufrufe (4 Substeps × (Warm-Start + Velocity + Relax) × Farbtöpfe + 3 Positions-Iterationen). Jeder Aufruf erzeugte einen Job **pro Batch** (`new` + Mutex + Condvar). |
+| **Behoben** | §6.4 umgesetzt: `JobSystem::ParallelRegion` (ein Dispatch, der Aufrufer arbeitet mit) plus `PhysicsSystem::RunColors` — **alle** Farbtöpfe in **einer** Region, Batch-Claim per `fetch_add`, Spin-Barriere zwischen den Töpfen. Zusätzlich holt sich `ParallelFor` die Arbeit jetzt per Atomic statt einen Job pro Batch zu erzeugen. |
+| **Ergebnis** | 0,86× → ~0,99×; Hash unverändert. Der eigentliche Gewinn kommt erst auf mehr Kernen zum Tragen (A12). |
+
+## A14 — §6.6 „null `malloc` im Tick" war verletzt **[I, teilweise behoben]**
+
+| | |
+|---|---|
+| **EDD** | §6.6: „Frame-Arena + Pools, **null `malloc` im Tick**". |
+| **Gefunden** | `FindCollisions` baute **pro Tick** ein `vector<vector<ContactManifold>>` mit einer Allokation je Body-Paar (bei 500 Körpern >2000 malloc/free pro Tick, dazu Allokator-Contention zwischen den Worker-Threads). `BuildConstraintColors` rief `mColors.assign(...)`, was die inneren Vektoren zerstört und ihren Speicher freigibt. |
+| **Behoben** | Beide Puffer sind jetzt Member und behalten ihre Kapazität über die Ticks. |
+| **Offen** | Ein vollständiger Nachweis („null malloc im Tick") fehlt noch — dafür braucht es einen Allokator-Hook, der im Tick zählt. Gehört zu S15 (Testsuite). |
+
+---
+
+*Fortsetzung folgt mit Phase D (S13 ff.).*
