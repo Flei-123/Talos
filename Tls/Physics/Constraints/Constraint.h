@@ -77,6 +77,12 @@ public:
 	// diese Werte vor SetupVelocityConstraint aus mJointHertz/mJointDampingRatio.
 	void SetSolverSoftness(float inHertz, float inZeta) { mSolverHertz = inHertz; mSolverZeta = inZeta; }
 
+	// §2.3: effektive Masse zwischen den Substeps mitziehen (siehe A22). Wird vom
+	// PhysicsSystem aus mRecalcJointEffectiveMass gesetzt.
+	void SetRecalcEffectiveMass(bool inValue) { mRecalcEffectiveMass = inValue; }
+	bool GetRecalcEffectiveMass() const { return mRecalcEffectiveMass; }
+
+	bool   mRecalcEffectiveMass = true;
 	int    mPriority = 0;
 	uint   mNumVelocityStepsOverride = 0;
 	uint   mNumPositionStepsOverride = 0;

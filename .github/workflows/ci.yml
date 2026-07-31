@@ -1,0 +1,74 @@
+# §18 S15: CI-Matrix. Das eigentliche Skript ist ./ci.sh — dieser Workflow ruft
+# es nur auf, damit lokal und in der Cloud DASSELBE laeuft (und nicht zwei
+# Definitionen auseinanderdriften).
+name: TALOS CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [debug, checked, release, scalar]
+        cxx: [g++, clang++]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bauen
+        run: CXX=${{ matrix.cxx }} TLS_OUT_SUFFIX=_ci ./build.sh ${{ matrix.mode }}
+      - name: Tests
+        run: ./build_ci/test_talos
+
+  sanitizer:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [tsan, asan]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bauen
+        run: TLS_OUT_SUFFIX=_san ./build.sh ${{ matrix.mode }}
+      # TSan bricht mit "FATAL: unexpected memory mapping" ab, wenn ASLR an ist.
+      - name: Tests
+        run: setarch -R ./build_san/test_talos
+
+  fuzz-und-perf:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bauen
+        run: ./build.sh release
+      - name: Fuzzing
+        run: ./build/Fuzz 60
+      # Zeitvergleich auf GitHub-Runnern ist Rauschen; der HASH-Vergleich nicht.
+      # Deshalb hier eine grosszuegige Toleranz — die Regression, die zaehlt, ist
+      # "State-Hash veraendert".
+      - name: Perf-Regression
+        run: ./build/Benchmark --check PerformanceTest/baseline_ci.txt --tol 3.0
+      - name: SIMD vs skalar
+        run: |
+          TLS_OUT_SUFFIX=_scalar ./build.sh scalar
+          A=$(./build/HashProbe 300 | grep '^HASH')
+          B=$(./build_scalar/HashProbe 300 | grep '^HASH')
+          echo "SSE:    $A"; echo "skalar: $B"
+          [ "$A" = "$B" ]
+
+  arm64:
+    # §5.1 verlangt eine feste Baseline auch auf ARM64. Hier laeuft nur der Bau
+    # plus die Tests unter Emulation — eine Bit-Gleichheit ZWISCHEN x64 und ARM64
+    # ist damit noch nicht nachgewiesen (siehe A24).
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: uraimo/run-on-arch-action@v2
+        with:
+          arch: aarch64
+          distro: ubuntu22.04
+          install: apt-get update -q && apt-get install -y g++ make
+          run: ./build.sh release && ./build/test_talos

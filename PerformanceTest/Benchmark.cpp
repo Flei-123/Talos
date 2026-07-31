@@ -6,9 +6,16 @@
 // Falsche fuer eine Aussage ueber Multithreading-Speedup.
 //
 // Bauen:  ./build.sh release          (liegt danach als build/Benchmark)
-// Lauf:   ./build/Benchmark            alle Szenen, seriell + parallel
+// Lauf:   ./build/Benchmark                          alle Szenen, seriell + parallel
 //         ./build/Benchmark --threads 8 --scene stack
-//         ./build/Benchmark --baseline perf_baseline.txt   (schreiben/pruefen)
+//
+// Perf-REGRESSION (§18 S15, das eigentliche Abnahmekriterium):
+//         ./build/Benchmark --write PerformanceTest/baseline_ci.txt --ticks 60 --warmup 10 --reps 2 --threads 1
+//         ./build/Benchmark --check PerformanceTest/baseline_ci.txt
+// --check uebernimmt Tickzahl/Warmup/Threads AUS der Baseline (sonst waeren weder
+// die Zeiten noch die Hashes vergleichbar) und liefert Rueckgabewert 1, wenn
+//   (a) ein State-Hash abweicht  -> Verhalten geaendert, harte Regression, oder
+//   (b) eine Zeit ueber Baseline * (1 + Toleranz) liegt (--tol, Default 0,25).
 #include "../Tls/Physics/PhysicsSystem.h"
 #include "../Tls/Physics/Constraints/BasicConstraints.h"
 #include "../Tls/Collision/Shape/ConvexShapes.h"
@@ -20,6 +27,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <map>
 #include <chrono>
 
 using namespace Tls;
@@ -125,7 +133,7 @@ static const Scene kScenes[] = {
 
 struct BenchResult { double mMsPerTick; uint64 mHash; uint mBodies; uint64 mManifolds; uint64 mPoints; };
 
-static BenchResult RunScene(const Scene &inScene, uint inThreads, uint inWarmup = 60)
+static BenchResult RunScene(const Scene &inScene, uint inThreads, uint inTicks, uint inWarmup)
 {
 	LayerPairFilter lf; BPFilter bf;
 	PhysicsSystem sys;
@@ -140,11 +148,11 @@ static BenchResult RunScene(const Scene &inScene, uint inThreads, uint inWarmup 
 
 	for (uint t = 0; t < inWarmup; ++t) sys.Update(1.0f / 60.0f, 1, &temp, jobs);
 	auto t0 = std::chrono::steady_clock::now();
-	for (uint t = 0; t < inScene.mTicks; ++t) sys.Update(1.0f / 60.0f, 1, &temp, jobs);
+	for (uint t = 0; t < inTicks; ++t) sys.Update(1.0f / 60.0f, 1, &temp, jobs);
 	auto t1 = std::chrono::steady_clock::now();
 
 	BenchResult r;
-	r.mMsPerTick = std::chrono::duration<double, std::milli>(t1 - t0).count() / (double)inScene.mTicks;
+	r.mMsPerTick = std::chrono::duration<double, std::milli>(t1 - t0).count() / (double)inTicks;
 	r.mHash = sys.GetStateHash();
 	r.mBodies = sys.GetBodyManager().GetNumBodies();
 	r.mManifolds = Profiler::GetCounter(Profiler::Counter_Manifolds);
@@ -153,57 +161,185 @@ static BenchResult RunScene(const Scene &inScene, uint inThreads, uint inWarmup 
 	return r;
 }
 
+// Wiederholte Messung, MINIMUM statt Mittelwert: die schnellste Zeit ist die
+// einzige, die nicht durch fremde Last verfaelscht ist. Ein Mittelwert wandert
+// mit der Serverauslastung und macht jede Toleranz zur Lotterie.
+static BenchResult RunBest(const Scene &inScene, uint inThreads, uint inTicks, uint inWarmup, uint inReps)
+{
+	BenchResult best = RunScene(inScene, inThreads, inTicks, inWarmup);
+	for (uint i = 1; i < inReps; ++i)
+	{
+		BenchResult r = RunScene(inScene, inThreads, inTicks, inWarmup);
+		if (r.mHash != best.mHash)
+			std::printf("  [!! %s: Hash schwankt zwischen zwei identischen Laeufen — Z1 verletzt]\n", inScene.mName);
+		if (r.mMsPerTick < best.mMsPerTick) best.mMsPerTick = r.mMsPerTick;
+	}
+	return best;
+}
+
+// ------------------------------------------------------------------ Baseline-Datei
+// # talos-baseline v2 ticks=60 warmup=10 threads=1 reps=2 cores=4
+// <szene> <ms seriell> <ms parallel> <state-hash>
+struct BaselineEntry { double mSerial, mParallel; uint64 mHash; };
+struct Baseline
+{
+	uint mTicks = 400, mWarmup = 60, mThreads = 0, mReps = 1, mCores = 0;
+	std::map<std::string, BaselineEntry> mEntries;
+	bool mValid = false;
+};
+
+static Baseline ReadBaseline(const char *inPath)
+{
+	Baseline b;
+	std::FILE *f = std::fopen(inPath, "rb");
+	if (f == nullptr) return b;
+	char line[512];
+	while (std::fgets(line, sizeof(line), f) != nullptr)
+	{
+		if (line[0] == '#')
+		{
+			const char *p;
+			if ((p = std::strstr(line, "ticks=")) != nullptr)   b.mTicks   = (uint)std::atoi(p + 6);
+			if ((p = std::strstr(line, "warmup=")) != nullptr)  b.mWarmup  = (uint)std::atoi(p + 7);
+			if ((p = std::strstr(line, "threads=")) != nullptr) b.mThreads = (uint)std::atoi(p + 8);
+			if ((p = std::strstr(line, "reps=")) != nullptr)    b.mReps    = (uint)std::atoi(p + 5);
+			if ((p = std::strstr(line, "cores=")) != nullptr)   b.mCores   = (uint)std::atoi(p + 6);
+			continue;
+		}
+		char name[64]; double s = 0, par = 0; unsigned long long h = 0;
+		if (std::sscanf(line, "%63s %lf %lf %llx", name, &s, &par, &h) == 4)
+			b.mEntries[name] = { s, par, (uint64)h };
+	}
+	std::fclose(f);
+	b.mValid = !b.mEntries.empty();
+	return b;
+}
+
 int main(int argc, char **argv)
 {
 	const char *only = nullptr;
-	const char *baseline = nullptr;
+	const char *write_path = nullptr;
+	const char *check_path = nullptr;
 	int fixed_threads = -1;
+	int cli_ticks = -1, cli_warmup = -1, cli_reps = -1;
+	double tol = 0.25;
+
 	for (int i = 1; i < argc; ++i)
 	{
 		if (std::strcmp(argv[i], "--scene") == 0 && i + 1 < argc) only = argv[++i];
 		else if (std::strcmp(argv[i], "--threads") == 0 && i + 1 < argc) fixed_threads = std::atoi(argv[++i]);
-		else if (std::strcmp(argv[i], "--baseline") == 0 && i + 1 < argc) baseline = argv[++i];
+		else if (std::strcmp(argv[i], "--ticks") == 0 && i + 1 < argc) cli_ticks = std::atoi(argv[++i]);
+		else if (std::strcmp(argv[i], "--warmup") == 0 && i + 1 < argc) cli_warmup = std::atoi(argv[++i]);
+		else if (std::strcmp(argv[i], "--reps") == 0 && i + 1 < argc) cli_reps = std::atoi(argv[++i]);
+		else if (std::strcmp(argv[i], "--tol") == 0 && i + 1 < argc) tol = std::atof(argv[++i]);
+		else if (std::strcmp(argv[i], "--write") == 0 && i + 1 < argc) write_path = argv[++i];
+		else if (std::strcmp(argv[i], "--check") == 0 && i + 1 < argc) check_path = argv[++i];
+		// Rueckwaertskompatibel: --baseline schreibt, wenn die Datei fehlt, sonst prueft es.
+		else if (std::strcmp(argv[i], "--baseline") == 0 && i + 1 < argc)
+		{
+			const char *p = argv[++i];
+			std::FILE *f = std::fopen(p, "rb");
+			if (f != nullptr) { std::fclose(f); check_path = p; } else write_path = p;
+		}
+		else { std::printf("Unbekannte Option: %s\n", argv[i]); return 2; }
 	}
+
 	uint hw = (uint)std::thread::hardware_concurrency();
 	if (hw == 0) hw = 1;
-	std::printf("TALOS Benchmark — %u Kerne erkannt\n", hw);
+
+	Baseline base;
+	if (check_path != nullptr)
+	{
+		base = ReadBaseline(check_path);
+		if (!base.mValid) { std::printf("Baseline %s fehlt oder ist leer — erst mit --write anlegen.\n", check_path); return 2; }
+	}
+
+	// Reihenfolge: CLI schlaegt Baseline schlaegt Default. Beim --check MUESSEN
+	// Tickzahl und Warmup aus der Baseline kommen, sonst sind die Hashes fremd.
+	uint ticks  = cli_ticks  > 0 ? (uint)cli_ticks  : (check_path ? base.mTicks  : 0);
+	uint warmup = cli_warmup >= 0 ? (uint)cli_warmup : (check_path ? base.mWarmup : 60);
+	uint reps   = cli_reps   > 0 ? (uint)cli_reps   : (check_path ? base.mReps   : 1);
+	uint threads = fixed_threads > 0 ? (uint)fixed_threads
+	             : (check_path && base.mThreads > 0 ? base.mThreads : hw);
+
+	std::printf("TALOS Benchmark — %u Kerne erkannt, %u Threads, Warmup %u, Reps %u\n", hw, threads, warmup, reps);
+	if (check_path != nullptr && base.mCores != 0 && base.mCores != hw)
+		std::printf("  [Hinweis] Baseline stammt von einer Maschine mit %u Kernen — Zeiten sind nur bedingt vergleichbar.\n", base.mCores);
 	std::printf("%-9s %7s %9s %9s %9s  %s\n", "Szene", "Bodies", "seriell", "parallel", "Speedup", "Beschreibung");
 
 	std::string report;
+	int failures = 0, missing = 0;
+	std::string detail;
+
 	for (const Scene &s : kScenes)
 	{
 		if (only != nullptr && std::strcmp(only, s.mName) != 0) continue;
-		BenchResult r1 = RunScene(s, 1);
-		uint threads = fixed_threads > 0 ? (uint)fixed_threads : hw;
-		BenchResult rn = threads > 1 ? RunScene(s, threads) : r1;
+		uint t = ticks > 0 ? ticks : s.mTicks;
+		BenchResult r1 = RunBest(s, 1, t, warmup, reps);
+		BenchResult rn = threads > 1 ? RunBest(s, threads, t, warmup, reps) : r1;
 		double speedup = rn.mMsPerTick > 0.0 ? r1.mMsPerTick / rn.mMsPerTick : 0.0;
 		bool det = r1.mHash == rn.mHash;
-		std::printf("%-9s %7u %8.3f%s %8.3f%s %8.2fx  %s%s\n", s.mName, r1.mBodies,
-			r1.mMsPerTick, "ms", rn.mMsPerTick, "ms", speedup, s.mWhat,
-			det ? "" : "  [!! HASH WEICHT AB]");
+		std::printf("%-9s %7u %8.3fms %8.3fms %8.2fx  %s%s\n", s.mName, r1.mBodies,
+			r1.mMsPerTick, rn.mMsPerTick, speedup, s.mWhat,
+			det ? "" : "  [!! HASH SERIELL != PARALLEL]");
+		if (!det) { ++failures; detail += std::string("  ") + s.mName + ": State-Hash seriell != parallel (Z1)\n"; }
+
 		char line[256];
 		std::snprintf(line, sizeof(line), "%s %.4f %.4f %016llx\n", s.mName, r1.mMsPerTick, rn.mMsPerTick,
 			(unsigned long long)r1.mHash);
 		report += line;
+
+		if (check_path != nullptr)
+		{
+			auto it = base.mEntries.find(s.mName);
+			if (it == base.mEntries.end()) { ++missing; detail += std::string("  ") + s.mName + ": in der Baseline nicht enthalten\n"; continue; }
+			const BaselineEntry &e = it->second;
+			if (e.mHash != r1.mHash)
+			{
+				++failures;
+				char b2[256];
+				std::snprintf(b2, sizeof(b2), "  %s: State-Hash %016llx statt %016llx — VERHALTEN GEAENDERT\n",
+					s.mName, (unsigned long long)r1.mHash, (unsigned long long)e.mHash);
+				detail += b2;
+			}
+			double rel = e.mSerial > 0.0 ? (r1.mMsPerTick - e.mSerial) / e.mSerial : 0.0;
+			char b3[256];
+			if (rel > tol)
+			{
+				++failures;
+				std::snprintf(b3, sizeof(b3), "  %s: %.3f ms statt %.3f ms = %+.1f %% — ueber der Toleranz von %.0f %%\n",
+					s.mName, r1.mMsPerTick, e.mSerial, rel * 100.0, tol * 100.0);
+				detail += b3;
+			}
+			else
+			{
+				std::snprintf(b3, sizeof(b3), "  %s: %.3f ms vs %.3f ms = %+.1f %%%s\n", s.mName, r1.mMsPerTick,
+					e.mSerial, rel * 100.0, rel < -0.20 ? "   (deutlich schneller — Baseline erneuern)" : "");
+				detail += b3;
+			}
+		}
 	}
 
-	if (baseline != nullptr)
+	if (write_path != nullptr)
 	{
-		std::FILE *f = std::fopen(baseline, "rb");
-		if (f == nullptr)
-		{
-			f = std::fopen(baseline, "wb");
-			if (f != nullptr) { std::fwrite(report.data(), 1, report.size(), f); std::fclose(f); }
-			std::printf("\nBaseline geschrieben: %s\n", baseline);
-		}
-		else
-		{
-			std::string old; char buf[4096]; size_t n;
-			while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) old.append(buf, n);
-			std::fclose(f);
-			std::printf("\n--- Vergleich mit Baseline %s ---\n%s", baseline, old.c_str());
-			std::printf("--- jetzt ---\n%s", report.c_str());
-		}
+		std::FILE *f = std::fopen(write_path, "wb");
+		if (f == nullptr) { std::printf("Baseline %s nicht schreibbar\n", write_path); return 2; }
+		char head[256];
+		std::snprintf(head, sizeof(head), "# talos-baseline v2 ticks=%u warmup=%u threads=%u reps=%u cores=%u\n",
+			ticks > 0 ? ticks : kScenes[0].mTicks, warmup, threads, reps, hw);
+		std::fwrite(head, 1, std::strlen(head), f);
+		std::fwrite(report.data(), 1, report.size(), f);
+		std::fclose(f);
+		std::printf("\nBaseline geschrieben: %s\n", write_path);
 	}
-	return 0;
+
+	if (check_path != nullptr)
+	{
+		std::printf("\n--- Perf-Regression gegen %s (Toleranz %.0f %%) ---\n%s", check_path, tol * 100.0, detail.c_str());
+		if (missing > 0) std::printf("  %d Szene(n) fehlen in der Baseline.\n", missing);
+		if (failures == 0) std::printf("ERGEBNIS: keine Regression.\n");
+		else std::printf("ERGEBNIS: %d Regression(en).\n", failures);
+		return failures == 0 ? 0 : 1;
+	}
+	return failures == 0 ? 0 : 1;
 }

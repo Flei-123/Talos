@@ -77,7 +77,7 @@ bool ConeConstraint::SolveVelocityConstraint(float dt, bool inUseBias)
 {
 	Vec3 r1 = mBody1->GetRotation() * mLocalAnchor1;
 	Vec3 r2 = mBody2->GetRotation() * mLocalAnchor2;
-	mPointPart.UpdateAnchors(r1, r2);
+	mPointPart.UpdateAnchors(mBody1, r1, mBody2, r2, mRecalcEffectiveMass);
 	SoftParams soft = SoftParams::sCreate(mSolverHertz, mSolverZeta, dt);
 	Vec3 c = (ToVec3(mBody2->GetPosition()) + r2) - (ToVec3(mBody1->GetPosition()) + r1);
 	bool a = mPointPart.SolveVelocityConstraint(mBody1, mBody2, c, soft, inUseBias);
@@ -219,7 +219,7 @@ bool SwingTwistConstraint::SolveVelocityConstraint(float dt, bool inUseBias)
 
 	Vec3 r1 = mBody1->GetRotation() * mLocalAnchor1;
 	Vec3 r2 = mBody2->GetRotation() * mLocalAnchor2;
-	mPointPart.UpdateAnchors(r1, r2);
+	mPointPart.UpdateAnchors(mBody1, r1, mBody2, r2, mRecalcEffectiveMass);
 	SoftParams soft = SoftParams::sCreate(mSolverHertz, mSolverZeta, dt);
 	Vec3 c = (ToVec3(mBody2->GetPosition()) + r2) - (ToVec3(mBody1->GetPosition()) + r1);
 	res |= mPointPart.SolveVelocityConstraint(mBody1, mBody2, c, soft, inUseBias);

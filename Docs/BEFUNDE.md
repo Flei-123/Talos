@@ -190,3 +190,74 @@ das ist die Abnahme aus §18 S8.
 2. **n=40 kippt** (n≤30 stabil). Grenze der aktuellen Steifigkeit.
 3. `mApplyGyroscopicForce = false` ändert nichts — Pfad prüfen.
 4. Reibungsanker (§13.8) sind bei gesättigten Kontakten faktisch wirkungslos.
+
+---
+
+# 10. S15 — was das Fuzzing gefunden hat
+
+Der Fuzzer (`Samples/Fuzz.cpp`) baut aus einem Seed eine Zufallsszene und prüft
+sieben Invarianten (I1 endlich, I2 normalisiert, I3 Clamp, I4 Sandbox,
+I5 Determinismus, I6 Rollback, I7 Masseneigenschaften). Wichtiger als der
+Zufall ist die **Disziplin des Generators**: er darf nur *gültige* Szenen
+erzeugen, sonst misst er den eigenen Fehler. Diese Runde brauchte vier
+Korrekturen am Generator, jede einzeln gemessen:
+
+| Generator-Fehler | Wirkung (24 Seeds) |
+|---|---|
+| Körper starten ineinander (zufällige Lage, Shapes bis 4 m) | 14 → 8 Fehler nach Gitterplatzierung |
+| Fixed-Gelenk mit **Default-Achsen** = Zwangsverdrehung um bis zu 180° beim Start | eigene Fehlerklasse, jetzt Ist-Lage |
+| Massenverhältnisse bis 1:5.000.000 | für einen iterativen Solver prinzipiell unlösbar (§17.1) |
+| Gelenke zwischen 20 m entfernten Körpern | Positionsfehler / dt **ist** die Geschwindigkeit |
+
+**Methodischer Punkt:** Alle Diagnose-Schalter (`FUZZ_JOINTS`, `FUZZ_GRID`,
+`FUZZ_JTYPE`, …) schalten nur die **Wirkung** ab, nie die Ziehung aus dem RNG.
+Der erste Anlauf tat das nicht — dadurch verschob sich der Zufallsstrom und ein
+A/B-Lauf verglich verschiedene Szenen (sichtbar daran, dass „Solver-Fuzzing aus"
+*mehr* Fehler zeigte als „alles an").
+
+## 10.1 Der Weg zu A22
+
+Ablation über 24 Seeds, jeweils nur ein Gelenktyp:
+
+| nur Point | nur Hinge | nur Distance | nur Fixed |
+|---|---|---|---|
+| 11 Fehler | 10 | **1** | 8 |
+
+Distance fiel heraus — der einzige Typ **ohne** `PointConstraintPart`. Danach
+minimierte `--minimize` einen Fehler-Seed von 34 Körpern auf **zwei Körper, ein
+Point-Gelenk, keinen Boden**. Der isolierte Nachbau (`Samples/DiagJoint.cpp`)
+war zunächst stabil — bis die Anfangsgeschwindigkeit **quer** zur Verbindungs-
+linie stand. Längs passiert nichts (zentraler Stoß, kein Drehmoment); das ist
+der Grund, warum 94 Tests den Fehler nie berührt haben.
+
+Der Sweep zeigte eine scharfe Schwelle beim Hebelarm:
+
+```
+Abstand   0.5     1.0     1.5        2.0       4.0       8.0
+max|v|    106     122     8.3e+05    1.2e+06   4.0e+08   1.6e+11
+```
+
+Gegenprobe, die den Verdacht bestätigte: `SUBSTEPS=1` stabil, `SUBSTEPS=16`
+katastrophal — also ein Fehler, der sich **pro Substep** aufschaukelt. Und der
+`MAXW`-Sweep (Clamp von 47 bis 100.000 rad/s) änderte nichts: es war nicht der
+Clamp, sondern die zwischen Anker und Massenmatrix inkonsistente Iteration
+(A22).
+
+## 10.2 Wirkung der beiden Korrekturen
+
+| Stand | Fehler bei 24 Seeds |
+|---|---|
+| vorher | 20 |
+| nach A22 (effektive Masse mitziehen) | 10 |
+| nach A23 (Clamp vor der Positionsintegration) | 3 |
+| nach A23 vollständig (+ nach Relax-Pass und nach Restitution) | **0** |
+
+200 Seeds à 240 Ticks: 0 Fehler. 94 Unit-Tests: 0 Fehler. Kosten in der
+Benchmark-Szene `joints`: 2,732 → 2,704 ms/Tick (im Rauschen).
+
+## 10.3 Was der Fuzzer NICHT gefunden hat
+
+Kein NaN aus Shape-Erzeugung (auch nicht aus entarteten ConvexHull-Punktwolken,
+negativer Skalierung oder leeren Compounds), kein Verstoß gegen I5/I6 in 200
+Seeds, keine negative Masse. Der Cache- und Serialisierungspfad aus S14 ist über
+den Rollback-Test (I6) bei jedem vierten Seed mitgeprüft.

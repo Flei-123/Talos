@@ -340,7 +340,18 @@ public:
 		ApplyLambda(inB1, inB2, lambda);
 		return true;
 	}
-	void UpdateAnchors(const Vec3 &inR1, const Vec3 &inR2) { mR1 = inR1; mR2 = inR2; }
+	// Anker und effektive Masse gehoeren ZUSAMMEN. Frueher wurden zwischen den
+	// Substeps nur mR1/mR2 nachgezogen, mEffectiveMass aber blieb der Wert aus
+	// SetupVelocityConstraint (einmal pro Tick). Der Impuls wurde also mit den
+	// NEUEN Hebelarmen aufgebracht und mit der ALTEN Massenmatrix skaliert —
+	// bei kraeftigen Drehungen zwischen den Substeps ist der Verstaerkungsfaktor
+	// dieses Schrittes > 1 und das Gelenk divergiert (vom Fuzzing gefunden, A22).
+	// inRecalcMass = false stellt das alte Verhalten fuer Messungen wieder her.
+	void UpdateAnchors(const Body *inB1, const Vec3 &inR1, const Body *inB2, const Vec3 &inR2, bool inRecalcMass = true)
+	{
+		if (inRecalcMass) CalculateConstraintProperties(inB1, inR1, inB2, inR2);
+		else { mR1 = inR1; mR2 = inR2; }
+	}
 
 	bool SolvePositionConstraint(Body *inB1, Body *inB2, const Vec3 &inC, float inBaumgarte)
 	{

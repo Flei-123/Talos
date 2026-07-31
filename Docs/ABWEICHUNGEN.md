@@ -315,3 +315,56 @@ sofort, weil sie rückwirkend teuer ist und der Code nicht.
 | **Test-Hygiene** | Der Sleeping-Budget-Test (Z5, 0.5 ms/Tick) misst unter Sanitizern die Sanitizer, nicht den Solver — Budget dort jetzt ausgesetzt (Compile-Zeit-Erkennung `__SANITIZE_*`/`__has_feature`). |
 
 *Fortsetzung folgt mit S16 ff.*
+
+---
+
+## A21 — Der Geschwindigkeits-Clamp lief nur VOR dem Solver **[I, behoben mit A23]**
+
+| | |
+|---|---|
+| **Gefunden durch** | S15-Fuzzing. Die erste Fassung der Invariante I3 lautete „am Tick-Ende gilt `\|v\| <= mMaxLinearVelocity`" — und schlug bei fast jedem Seed an. |
+| **Messung** | `ClampVelocities()` stand ausschließlich in Schritt (a) jedes Substeps, also **vor** `WarmStartContacts`/`SolveVelocitySubstep`. Alles, was Solver, Positions-Pass und Restitution danach eintrugen, ging ungebremst in `IntegratePositions`. Gemessen: bis **18.660 rad/s** am Tick-Ende — das sind bei 4 Substeps **78 rad in EINEM Integrationsschritt**. |
+| **Konsequenz** | §11.1 nennt die Clamps, sagt aber nicht, **wann** sie gelten. Ohne diese Angabe ist „Clamp" keine prüfbare Zusicherung. Behoben mit A23; die Zusicherung heißt jetzt: **am Ende jedes Substeps und am Ende des Ticks**. |
+
+---
+
+## A22 — Gelenke: Ankerpunkte wurden nachgezogen, die effektive Masse nicht **[I, behoben]**
+
+**Der ernsteste Befund dieser Stufe — vom Fuzzer gefunden, nicht von den 94 Tests.**
+
+| | |
+|---|---|
+| **Gefunden durch** | `Samples/Fuzz.cpp`, danach automatisch minimiert (`--minimize --dump`) von 34 Körpern und 1 Gelenk auf **2 Körper, 1 Point-Gelenk, keinen Boden, keine Kontakte**. |
+| **Ursache** | `PointConstraintPart::UpdateAnchors()` setzte zwischen den Substeps nur `mR1/mR2` neu. `mEffectiveMass` (die invertierte K-Matrix) stammte weiter aus `SetupVelocityConstraint`, also von **einmal pro Tick**. Der Impuls wurde damit mit den **neuen** Hebelarmen aufgebracht und mit der **alten** Massenmatrix skaliert. Sobald sich ein Körper zwischen zwei Substeps kräftig dreht, ist der Verstärkungsfaktor dieses Schrittes > 1 — das Gelenk divergiert. |
+| **Reproduktion** | `Samples/DiagJoint.cpp`: zwei 1-m-Boxen, ein Point-Gelenk am Mittelpunkt, Anfangsgeschwindigkeit **quer** zur Verbindungslinie. Längs zur Linie passiert nichts (zentraler Stoß, kein Drehmoment) — genau deshalb ist es nie aufgefallen. |
+| **Messung vorher** (Abstand-Sweep, v = 190 m/s quer, gleiche Massen, 120 Ticks) | 0,5 m: max&nbsp;\|v\| 106 — 1,0 m: 122 — **1,5 m: 8,3·10⁵** — 2 m: 1,2·10⁶ — 4 m: 4,0·10⁸ — 8 m: **1,6·10¹¹** (Endabstand 4.444.383 m statt 8 m) |
+| **Messung nachher** | 0,5 m: 106 — 1,5 m: 130 — 4 m: 173 — 8 m: 184 — 20 m: 189. Endabstand überall auf 0,03 m genau. |
+| **Kontrollmessung** | `SUBSTEPS=1` war schon vorher stabil (eine einzige Anwendung, `r` ≈ Setup-`r`), `SUBSTEPS=16` katastrophal — die Signatur, die den Verdacht bestätigt hat. `MAXW`-Sweep (Clamp bis 100.000 rad/s) ändert nichts: es war **nicht** der Clamp. |
+| **Behoben** | `UpdateAnchors(b1, r1, b2, r2, recalc)` ruft `CalculateConstraintProperties` auf — Anker **und** Massenmatrix gehören zusammen. Wirkt für alle fünf Aufrufstellen (Fixed, Point, Hinge, Cone, SwingTwist). Schalter `PhysicsSettings::mRecalcJointEffectiveMass` (Default **true**) stellt das alte Verhalten für Messungen wieder her. |
+| **Preis** | Eine 3×3-Inverse je Gelenk und Iteration. Gemessen an der Benchmark-Szene `joints` (300 Ketten à 6 Gelenke): **2,732 ms → 2,704 ms/Tick** — im Rauschen. |
+| **Regressionstest** | „S15 Fuzz / Gelenk mit grossem Hebelarm divergiert nicht (A22)", Abstände 1,5 / 4 / 8 / 20 m. |
+
+---
+
+## A23 — Clamp gilt jetzt am Ende jedes Substeps **[I, behoben]**
+
+| | |
+|---|---|
+| **Ursache** | Siehe A21. Nach dem A22-Fix blieben von 24 Fuzz-Seeds noch 10 mit Winkelgeschwindigkeiten von 500–18.000 rad/s am Tick-Ende. |
+| **Behoben** | `ClampVelocities()` läuft zusätzlich (a) unmittelbar **vor** `IntegratePositions`, (b) **nach** dem Relax-Pass am Substep-Ende und (c) **nach** `ApplyRestitution`. Schalter `mClampVelocitiesAfterSolve` (Default **true**). |
+| **Wirkung, gemessen** | 24 Fuzz-Seeds: 20 Fehler → nach A22 10 → nach (a) 3 → nach (a)+(b)+(c) **0**. 200 Seeds à 240 Ticks: **0 Fehler**. |
+| **Ehrlich dazu** | Ein Clamp nach dem Solver bricht streng genommen die Impulskonsistenz des Warm-Starts (der gespeicherte Impuls gehört zu einer Geschwindigkeit, die es nicht mehr gibt). Die Alternative — unbegrenzte Winkelgeschwindigkeit in die Lageintegration — ist schlechter: 78 rad in einem Substep sind kein Simulationsergebnis mehr. Alle 94 bestehenden Tests bleiben grün, `stack` und `joints` behalten sogar ihren State-Hash. |
+| **Doku-Folge** | §11.1 muss die Zusicherung ausdrücklich formulieren: *„Die Clamps gelten am Ende jedes Substeps und am Ende des Ticks."* |
+
+---
+
+## A24 — CI-Matrix: was auf diesem Server nicht prüfbar ist **[E, offen]**
+
+§18 S15 verlangt „CI grün auf **MSVC/Clang/GCC × x64/ARM64 × Debug/Release/Checked**".
+
+| | |
+|---|---|
+| **Abgedeckt** (`./ci.sh`) | gcc-12 × debug/checked/release, clang-14 × release, skalarer Mathe-Pfad, TSan, ASan+UBSan, Fuzzing, Perf-Regression gegen Baseline, SIMD-vs-Skalar-Kreuzprobe. |
+| **Nicht abgedeckt** | **MSVC** und **ARM64** — auf dem Server nicht vorhanden. Das Skript überspringt sie nicht still, sondern meldet sie am Ende als „nicht abgedeckt". |
+| **Offener Befund** | `Samples/HashProbe` (300 Ticks, 100 Körper) liefert **gcc `54d72293376392c5`**, **clang `c4199ea3692dd4d8`** — die Simulation ist zwischen den Compilern **nicht** bit-identisch, obwohl §5.1 das anstrebt. Ausgeschlossen ist bereits: Auto-Vektorisierung (`-fno-vectorize -fno-slp-vectorize` ändert den clang-Hash nicht) und der Mathe-Kern (der Property-Test „SIMD-Pfad == skalarer Referenzpfad, bitgenau" ist in **beiden** Compilern grün, und SSE- und Skalar-Build liefern denselben Hash). Nächster Verdacht: uninitialisierte Werte irgendwo im Pipeline-Zustand — nachweisbar mit MemorySanitizer oder Valgrind, beide auf diesem Server nicht installierbar (clang-14 ohne MSan-Runtime, `apt install valgrind` scheitert an `libclang-dev`). **Bleibt für S16 offen.** |
+| **Bewertung** | Kein harter CI-Fehler: Regel Z1 (Determinismus) gilt für **dieselbe Binärdatei** — die ist über 1..16 Threads und über Seeds bit-identisch. Ein Netzwerk-Lockstep zwischen verschieden übersetzten Clients wäre damit aber **nicht** möglich; das gehört in die Release-Notes, bis der Befund geklärt ist. |

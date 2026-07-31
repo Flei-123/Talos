@@ -72,7 +72,7 @@ bool FixedConstraint::SolveVelocityConstraint(float inDeltaTime, bool inUseBias)
 	// der Koerper bewegt. Ohne das konvergiert eine lange Kette nicht.
 	Vec3 r1 = mBody1->GetRotation() * mLocalAnchor1;
 	Vec3 r2 = mBody2->GetRotation() * mLocalAnchor2;
-	mPointPart.UpdateAnchors(r1, r2);
+	mPointPart.UpdateAnchors(mBody1, r1, mBody2, r2, mRecalcEffectiveMass);
 	SoftParams soft = SoftParams::sCreate(mSolverHertz, mSolverZeta, inDeltaTime);
 	Vec3 c_rot = OrientationError(mBody1->GetRotation(), mBody2->GetRotation(), mInvInitialOrientation);
 	Vec3 c_pos = (ToVec3(mBody2->GetPosition()) + r2) - (ToVec3(mBody1->GetPosition()) + r1);
@@ -132,7 +132,7 @@ bool PointConstraint::SolveVelocityConstraint(float inDeltaTime, bool inUseBias)
 {
 	Vec3 r1 = mBody1->GetRotation() * mLocalAnchor1;
 	Vec3 r2 = mBody2->GetRotation() * mLocalAnchor2;
-	mPointPart.UpdateAnchors(r1, r2);
+	mPointPart.UpdateAnchors(mBody1, r1, mBody2, r2, mRecalcEffectiveMass);
 	Vec3 c = (ToVec3(mBody2->GetPosition()) + r2) - (ToVec3(mBody1->GetPosition()) + r1);
 	SoftParams soft = SoftParams::sCreate(mSolverHertz, mSolverZeta, inDeltaTime);
 	bool r = mPointPart.SolveVelocityConstraint(mBody1, mBody2, c, soft, inUseBias);
@@ -289,7 +289,7 @@ bool HingeConstraint::SolveVelocityConstraint(float inDeltaTime, bool inUseBias)
 		r |= mFrictionPart.SolveVelocityConstraint(mBody1, mBody2, -mFrictionLambdaLimit, mFrictionLambdaLimit, false);
 	Vec3 r1 = mBody1->GetRotation() * mLocalAnchor1;
 	Vec3 r2 = mBody2->GetRotation() * mLocalAnchor2;
-	mPointPart.UpdateAnchors(r1, r2);
+	mPointPart.UpdateAnchors(mBody1, r1, mBody2, r2, mRecalcEffectiveMass);
 	mRotationPart.UpdateAxes(mBody1->GetRotation() * mLocalHingeAxis1, mBody2->GetRotation() * mLocalHingeAxis2);
 	SoftParams soft = SoftParams::sCreate(mSolverHertz, mSolverZeta, inDeltaTime);
 	Vec3 c_pos = (ToVec3(mBody2->GetPosition()) + r2) - (ToVec3(mBody1->GetPosition()) + r1);

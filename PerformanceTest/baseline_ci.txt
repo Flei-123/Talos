@@ -1,0 +1,5 @@
+# talos-baseline v2 ticks=60 warmup=60 threads=1 reps=2 cores=4
+stack 3.5827 3.5827 501eb7977568927a
+pyramid 109.6125 109.6125 ca2682d927cc7c4b
+joints 2.7040 2.7040 6b4a3d7b8b28fbce
+falling 10.6035 10.6035 504a593363df3adf

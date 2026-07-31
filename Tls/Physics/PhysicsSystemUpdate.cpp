@@ -693,22 +693,42 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 			{
 				// §2.4: gleiche Stabilitaetskappe wie bei Kontakten (Feder <= 1/4 Substep-Rate)
 				c->SetSolverSoftness(Min(mSettings.mJointHertz, 0.25f / Max(h, 1.0e-6f)), mSettings.mJointDampingRatio);
+				c->SetRecalcEffectiveMass(mSettings.mRecalcJointEffectiveMass);
 				c->SetupVelocityConstraint(h);
 			}
 		}
+		auto clamp_all = [this]() {
+			for (BodyID cid : mBodyManager.GetActiveBodies())
+			{
+				Body *cb = mBodyManager.TryGetBody(cid);
+				if (cb != nullptr && cb->GetMotionProperties() != nullptr && !cb->IsStatic())
+					cb->GetMotionProperties()->ClampVelocities();
+			}
+		};
 		for (uint sub = 0; sub < num_sub; ++sub)
 		{
 			IntegrateVelocities(h);                                   // a
 			WarmStartContacts(inJobSystem);                           // b
 			for (uint it = 0; it < mSettings.mNumVelocityIterations; ++it)
 				SolveVelocitySubstep(h, true, inJobSystem);            // c  useBias = true
+			// §11.1: Der Clamp in (a) begrenzt nur, was VOR dem Solver da war. Ohne
+			// diesen zweiten Durchgang integriert (d) beliebig grosse Solver-
+			// Geschwindigkeiten in die Lage — gemessen bis 78 rad in EINEM Substep.
+			// Zweiter Aufruf nach dem Relax-Pass, damit die Zusicherung "am Ende
+			// jedes Substeps gilt der Clamp" auch am Tick-Ende gilt (A23).
+			if (mSettings.mClampVelocitiesAfterSolve) clamp_all();
 			IntegratePositions(h);                                    // d
 			for (uint it = 0; it < mSettings.mNumRelaxIterations; ++it)
 				SolveVelocitySubstep(h, false, inJobSystem);           // e  Relax, Energie zurueckholen
+			if (mSettings.mClampVelocitiesAfterSolve) clamp_all();
 		}
 		SolvePositions(inJobSystem);   // NGS-Positionskorrektur (ohne Energieeintrag)
 		DoLinearCastCCD(step_dt);      // §3.4 opt-in CCD gegen Tunneling
 		ApplyRestitution();     // 6
+		// Der Restitutionspass laeuft NACH der Substep-Schleife und traegt noch
+		// einmal Geschwindigkeit ein — ohne diesen Aufruf stuende der Tick-
+		// Endzustand ueber dem Clamp (Fuzzing S15, A23).
+		if (mSettings.mClampVelocitiesAfterSolve) clamp_all();
 		StoreImpulses();        // 7
 		UpdateFrictionState();  // §4.3
 

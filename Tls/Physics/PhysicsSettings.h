@@ -94,6 +94,16 @@ struct PhysicsSettings
 	// Manifold-Ausdehnung. Skaliert mit der Kontaktflaeche statt mit einer
 	// absoluten Laenge.
 	float mWarmStartMatchFraction = 0.2f;
+	// §2.3/A22: Gelenke ziehen ihre Ankerpunkte zwischen den Substeps nach. Die
+	// effektive Massenmatrix MUSS dabei mitgezogen werden, sonst wird der Impuls
+	// mit neuen Hebelarmen und alter Masse skaliert -> Divergenz bei grossen
+	// Hebeln und schneller Drehung (Fuzzing S15). false = altes Verhalten.
+	bool  mRecalcJointEffectiveMass = true;
+	// §11.1/A23: Die Clamps laufen bisher NUR in Schritt (a) jedes Substeps, also
+	// VOR dem Solver. Was der Solver eintraegt, geht ungebremst in die
+	// Positionsintegration (Fuzzing S15: bis 18.000 rad/s = 78 rad in EINEM
+	// Substep). true = zusaetzlich unmittelbar vor IntegratePositions kappen.
+	bool  mClampVelocitiesAfterSolve = true;
 	float mMinVelocityForRestitution = 1.0f;
 	uint  mMaxContactConstraints = 32768;
 };
