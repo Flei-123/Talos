@@ -129,39 +129,29 @@ bool CollideConvexVsConvex(const ConvexShape &inShape1, const Mat44 &inTransform
 	{
 		// --- SAT mit Gauss-Map-Pruning (§3.2), gerechnet im Raum von Shape 1
 		Mat44 t2_to_1 = inTransform1.InversedRotationTranslation() * inTransform2;
-		std::vector<Vec3> b_verts(poly2->mVertices.size());
-		for (uint i = 0; i < poly2->mVertices.size(); ++i) b_verts[i] = t2_to_1 * (poly2->mVertices[i] * inScale2);
-		std::vector<Vec3> b_normals(poly2->mFaces.size());
-		for (uint i = 0; i < poly2->mFaces.size(); ++i) b_normals[i] = t2_to_1.Multiply3x3(poly2->mFaces[i].mPlane.mNormal).Normalized();
+		// A27: ScalePolyhedron dreht bei gespiegelter Skalierung die Umlaufrichtung
+		// mit. Vorher wurden die Ebenen aus der ALTEN Reihenfolge im CCW-Sinn neu
+		// gebaut -> Normalen nach innen -> SAT fand nie eine Ueberlappung.
+		Polyhedron scaled1 = ScalePolyhedron(*poly1, inScale1);
+		Polyhedron scaled2 = ScalePolyhedron(*poly2, inScale2);
+		const std::vector<Vec3> &a_verts = scaled1.mVertices;
 
-		std::vector<Vec3> a_verts(poly1->mVertices.size());
-		for (uint i = 0; i < poly1->mVertices.size(); ++i) a_verts[i] = poly1->mVertices[i] * inScale1;
-		Polyhedron scaled1 = *poly1;
-		scaled1.mVertices = a_verts;
-		for (uint f = 0; f < scaled1.mFaces.size(); ++f)
-		{
-			const uint16 *fv = poly1->GetFaceVertices(f);
-			scaled1.mFaces[f].mPlane = TlsPlane::sFromPointsCCW(a_verts[fv[0]], a_verts[fv[1]], a_verts[fv[2]]);
-		}
+		std::vector<Vec3> b_verts(scaled2.mVertices.size());
+		for (uint i = 0; i < scaled2.mVertices.size(); ++i) b_verts[i] = t2_to_1 * scaled2.mVertices[i];
+		std::vector<Vec3> b_normals(scaled2.mFaces.size());
+		for (uint i = 0; i < scaled2.mFaces.size(); ++i) b_normals[i] = t2_to_1.Multiply3x3(scaled2.mFaces[i].mPlane.mNormal).Normalized();
 
 		SAT::FaceQuery fa = SAT::QueryFaceDirections(scaled1, b_verts);
 		// Flaechen von B: in B's Raum rechnen
 		std::vector<Vec3> a_in_b(a_verts.size());
 		Mat44 t1_to_2 = inTransform2.InversedRotationTranslation() * inTransform1;
 		for (uint i = 0; i < a_verts.size(); ++i) a_in_b[i] = t1_to_2 * a_verts[i];
-		Polyhedron scaled2 = *poly2;
-		for (uint i = 0; i < poly2->mVertices.size(); ++i) scaled2.mVertices[i] = poly2->mVertices[i] * inScale2;
-		for (uint f = 0; f < scaled2.mFaces.size(); ++f)
-		{
-			const uint16 *fv = poly2->GetFaceVertices(f);
-			scaled2.mFaces[f].mPlane = TlsPlane::sFromPointsCCW(scaled2.mVertices[fv[0]], scaled2.mVertices[fv[1]], scaled2.mVertices[fv[2]]);
-		}
 		SAT::FaceQuery fb = SAT::QueryFaceDirections(scaled2, a_in_b);
 
 		Vec3 centroid_a = Vec3::sZero();
 		for (const Vec3 &v : a_verts) centroid_a += v;
 		centroid_a = centroid_a / (float)a_verts.size();
-		SAT::EdgeQuery eq = SAT::QueryEdgeDirections(scaled1, *poly2, b_verts, b_normals, centroid_a,
+		SAT::EdgeQuery eq = SAT::QueryEdgeDirections(scaled1, scaled2, b_verts, b_normals, centroid_a,
 		                                             &gSATStats.mEdgePairsTested, &gSATStats.mEdgePairsTotal);
 
 		// §3.3: relative Toleranz + Bias fuer Flaechenachsen gegen Flip-Flop
@@ -253,6 +243,18 @@ bool CollideConvexVsConvex(const ConvexShape &inShape1, const Mat44 &inTransform
 	SupportingFace f1, f2;
 	inShape1.GetSupportingFace(inTransform1.Multiply3x3Transposed(normal), inScale1, f1);
 	inShape2.GetSupportingFace(inTransform2.Multiply3x3Transposed(-normal), inScale2, f2);
+	// A27: Auch die Stuetzflaeche kommt bei gespiegelter Skalierung falsch herum
+	// zurueck — das Clipping (Sutherland-Hodgman) braucht sie im richtigen Sinn.
+	auto flip_face = [](SupportingFace &f) {
+		for (uint i = 0; i < f.mNumVertices / 2; ++i)
+		{
+			Vec3 t = f.mVertices[i];
+			f.mVertices[i] = f.mVertices[f.mNumVertices - 1 - i];
+			f.mVertices[f.mNumVertices - 1 - i] = t;
+		}
+	};
+	if (IsScaleInsideOut(inScale1)) flip_face(f1);
+	if (IsScaleInsideOut(inScale2)) flip_face(f2);
 
 	std::vector<ClipPoint> poly1w, poly2w;
 	TransformFace(f1, inTransform1, poly1w, 0x0000);

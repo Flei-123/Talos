@@ -80,8 +80,12 @@ for p in $PIDS; do wait "$p" || FAIL=1; done
 $CXX $COMMON $ARCH $FLAGS $OBJS -o $OUT/test_talos -pthread
 echo "-> $OUT/test_talos"
 
+# Samples/Framework/*.cpp und Samples/Samples*.cpp bilden EIN Programm
+# (tlssamples) — sie werden zusammengelinkt, nicht je einzeln.
+SAMPLE_SUITE=$(ls Samples/Framework/*.cpp Samples/Samples*.cpp 2>/dev/null | sort)
+
 # Samples + PerformanceTest + Viewer
-for s in Samples/*.cpp PerformanceTest/*.cpp TlsViewer/Main.cpp; do
+for s in Samples/Diag*.cpp Samples/Fuzz.cpp Samples/HashProbe.cpp Samples/RecordDemo.cpp PerformanceTest/*.cpp TlsViewer/Main.cpp; do
   [ -e "$s" ] || continue
   name=$(basename "$s" .cpp)
   [ "$s" = "TlsViewer/Main.cpp" ] && name=tlsviewer
@@ -89,4 +93,11 @@ for s in Samples/*.cpp PerformanceTest/*.cpp TlsViewer/Main.cpp; do
   $CXX $COMMON $ARCH $FLAGS $DEFS "$s" $LIB_OBJS -o "$OUT/$name" -pthread
   echo "-> $OUT/$name"
 done
+
+# Sample-Suite (§18 S17): alle Sample-Dateien + Runner in EIN Binary
+if [ -n "$SAMPLE_SUITE" ]; then
+  LIB_OBJS=$(echo $OBJS | tr ' ' '\n' | grep -v 'UnitTests_' | tr '\n' ' ')
+  $CXX $COMMON $ARCH $FLAGS $DEFS $SAMPLE_SUITE $LIB_OBJS -o "$OUT/tlssamples" -pthread
+  echo "-> $OUT/tlssamples"
+fi
 echo "BUILD OK"

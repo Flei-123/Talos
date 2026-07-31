@@ -122,13 +122,38 @@ bool TlsExpandCompound(const Shape *inShape1, const RMat44 &inTransform1, const 
 				if (hit) { m.mSubShapeID1 = c1.GetID(); m.mSubShapeID2 = inCreator2.GetID(); }
 			}
 			if (!hit) continue;
-			// §14.3 Active-Edge-Filterung: Kontakte an inneren Kanten auf die
-			// Dreiecksnormale zurueckdrehen, sonst haengt alles an Mesh-Kanten fest
+			// §14.3 Active-Edge-Behandlung. Die Normale nur zurueckzudrehen reicht
+			// NICHT: der Kontakt eines Nachbardreiecks sitzt dann zwar mit richtiger
+			// Normale, aber am falschen ORT (auf der gemeinsamen Kante) und mit zu
+			// kleiner TIEFE. Eine Kugel, die senkrecht auf ein ebenes Netz faellt,
+			// bekam dadurch zwei Kontakte verschiedener Tiefe an verschiedenen
+			// Stellen -> Drehmoment -> sie rollte mit 1,4 m/s davon, obwohl sie
+			// senkrecht aufgeschlagen ist (A28; auf einem Box-Boden exakt 0).
+			// Deshalb: Kontakt, der von einer INAKTIVEN Kante kommt, wird verworfen.
+			// Das Nachbardreieck, zu dem die Flaeche gehoert, liefert ihn richtig.
 			Vec3 tri_normal = inTransform1.Multiply3x3((t.mV[1] - t.mV[0]).Cross(t.mV[2] - t.mV[0])).NormalizedOr(Vec3::sAxisY());
 			Vec3 n = inSwapped ? -m.mWorldSpaceNormal : m.mWorldSpaceNormal;
 			if (t.mActiveEdges != 0b111 && n.Dot(tri_normal) < 0.999f)
 			{
-				Vec3 corrected = tri_normal;
+				// Liegt der Kontaktpunkt an einer INAKTIVEN Kante? Dann ist er ein
+				// Artefakt. Sitzt er an einer AKTIVEN Kante (echter Netzrand oder
+				// konvexe Kante), muss er erhalten bleiben — sonst faellt ein Koerper
+				// an der Netzkante durch.
+				Vec3 local = (inTransform1.InversedRotationTranslation() * m.mPoints[0].mPosition1) / inScale1;
+				uint  nearest_edge = 0;
+				float nearest_dist2 = cFloatMax;
+				for (uint e = 0; e < 3; ++e)
+				{
+					Vec3 a = t.mV[e], b2 = t.mV[(e + 1) % 3];
+					Vec3 ab = b2 - a;
+					float len2 = ab.LengthSq();
+					float u = len2 > 0.0f ? Clamp((local - a).Dot(ab) / len2, 0.0f, 1.0f) : 0.0f;
+					float d2 = (local - (a + ab * u)).LengthSq();
+					if (d2 < nearest_dist2) { nearest_dist2 = d2; nearest_edge = e; }
+				}
+				const bool edge_inactive = (t.mActiveEdges & (1u << nearest_edge)) == 0;
+				if (edge_inactive) continue;                  // Artefakt: verwerfen
+				Vec3 corrected = tri_normal;                  // echte Kante: Normale glaetten
 				if (inSwapped) m.mWorldSpaceNormal = -corrected; else m.mWorldSpaceNormal = corrected;
 			}
 			outManifolds.push_back(m);

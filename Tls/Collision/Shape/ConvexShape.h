@@ -40,6 +40,15 @@ struct Polyhedron
 	bool IsValid() const { return mVertices.size() >= 3 && !mFaces.empty(); }
 };
 
+// §9.2: Polyeder skalieren. Bei NEGATIVER Determinante (Spiegelung) kehrt sich
+// die Umlaufrichtung jeder Flaeche um — wer danach die Ebene aus den ersten drei
+// Vertices im CCW-Sinn neu berechnet, bekommt nach INNEN zeigende Normalen und
+// damit ein SAT-Ergebnis ohne Bedeutung (A27: eine gespiegelte Box fiel durch
+// den Boden). Deshalb wird die Vertexreihenfolge hier mitgedreht.
+Polyhedron ScalePolyhedron(const Polyhedron &inPoly, const Vec3 &inScale);
+// true, wenn inScale spiegelt (ungerade Anzahl negativer Komponenten)
+TLS_INLINE bool IsScaleInsideOut(const Vec3 &inScale) { return inScale.x * inScale.y * inScale.z < 0.0f; }
+
 struct SupportingFace
 {
 	static constexpr uint cMaxVertices = 64;

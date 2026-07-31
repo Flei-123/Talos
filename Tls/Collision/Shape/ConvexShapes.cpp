@@ -313,6 +313,28 @@ void BoxShape::GetSupportingFace(const Vec3 &inDirection, const Vec3 &inScale, S
 	for (uint i = 0; i < f.mNumVertices; ++i)
 		outFace.Add(mPolyhedron.mVertices[mPolyhedron.mFaceVertexIndices[f.mFirstVertex + i]] * inScale);
 }
+Polyhedron ScalePolyhedron(const Polyhedron &inPoly, const Vec3 &inScale)
+{
+	Polyhedron out = inPoly;
+	for (uint i = 0; i < out.mVertices.size(); ++i) out.mVertices[i] = inPoly.mVertices[i] * inScale;
+	const bool inside_out = IsScaleInsideOut(inScale);
+	for (uint f = 0; f < out.mFaces.size(); ++f)
+	{
+		Polyhedron::Face &face = out.mFaces[f];
+		uint16 *fv = &out.mFaceVertexIndices[face.mFirstVertex];
+		if (inside_out)
+			for (uint i = 0; i < face.mNumVertices / 2; ++i)
+			{
+				uint16 t = fv[i];
+				fv[i] = fv[face.mNumVertices - 1 - i];
+				fv[face.mNumVertices - 1 - i] = t;
+			}
+		face.mPlane = TlsPlane::sFromPointsCCW(out.mVertices[fv[0]], out.mVertices[fv[1]], out.mVertices[fv[2]]);
+	}
+	if (inside_out) out.BuildEdgesFromFaces();
+	return out;
+}
+
 MassProperties BoxShape::GetMassProperties() const
 {
 	MassProperties mp;
