@@ -5,6 +5,8 @@
 #include "ConvexHullShape.h"
 #include "CompoundShape.h"
 #include "DecoratedShape.h"
+#include "MeshShape.h"
+#include "HeightFieldShape.h"
 #include "../../Core/Hash.h"
 
 namespace Tls {
@@ -97,9 +99,19 @@ static void SaveShapeNode(StreamOut &inStream, const Shape *inShape, ShapeSaveCo
 		SaveChildRef(inStream, s->GetInnerShape(), ioCtx);
 		break;
 	}
+	// --- Die TEUREN Shapes: hier lohnt sich der Cache wirklich.
+	case EShapeSubType::Mesh:
+		static_cast<const MeshShape *>(inShape)->SaveCompiledState(inStream);
+		break;
+	case EShapeSubType::HeightField:
+		static_cast<const HeightFieldShape *>(inShape)->SaveCompiledState(inStream);
+		break;
+	case EShapeSubType::ConvexHull:
+		static_cast<const ConvexHullShape *>(inShape)->SaveCompiledState(inStream);
+		break;
 	default:
-		// Fuer Mesh/HeightField/ConvexHull ist der Cache-Pfad noch nicht gebaut:
-		// diese Shapes werden aus den Settings neu gebacken (Regel S1).
+		// Plane/Triangle/Empty/TaperedCapsule/TaperedCylinder: Bake ist trivial,
+		// die werden aus den Settings neu gebaut (Regel S1).
 		break;
 	}
 }
@@ -208,6 +220,27 @@ static const Shape *RestoreShapeNode(StreamIn &inStream, uint32 inVersion, Shape
 		const Shape *child = RestoreShapeNode(inStream, inVersion, ioCtx);
 		if (child == nullptr) return nullptr;
 		shape = new OffsetCenterOfMassShape(o, child);
+		break;
+	}
+	case EShapeSubType::Mesh:
+	{
+		auto r = MeshShape::sRestoreCompiledState(inStream, inVersion);
+		if (!r.IsValid()) return nullptr;
+		shape = r.Get().GetPtr();
+		break;
+	}
+	case EShapeSubType::HeightField:
+	{
+		auto r = HeightFieldShape::sRestoreCompiledState(inStream, inVersion);
+		if (!r.IsValid()) return nullptr;
+		shape = r.Get().GetPtr();
+		break;
+	}
+	case EShapeSubType::ConvexHull:
+	{
+		auto r = ConvexHullShape::sRestoreCompiledState(inStream, inVersion);
+		if (!r.IsValid()) return nullptr;
+		shape = r.Get().GetPtr();
 		break;
 	}
 	default:

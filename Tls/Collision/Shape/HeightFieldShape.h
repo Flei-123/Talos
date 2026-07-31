@@ -41,6 +41,10 @@ public:
 	std::vector<uint16> mMaterialPerQuad;
 	std::vector<Ref<PhysicsMaterial>> mMaterials;
 
+	// §12.3 Cache-Pfad: kompilierter Zustand (Samples + Bounds, ohne Neuberechnung)
+	void  SaveCompiledState(StreamOut &inStream) const;
+	static Result<Ref<HeightFieldShape>> sRestoreCompiledState(StreamIn &inStream, uint32 inVersion);
+
 private:
 	void RecalculateBounds();
 	std::vector<float> mHeights;

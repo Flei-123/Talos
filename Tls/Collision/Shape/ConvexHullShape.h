@@ -43,6 +43,10 @@ public:
 	void  CollidePoint(const Vec3 &inPoint, const SubShapeIDCreator &inCreator, CollisionCollector<CollidePointResult> &ioCollector) const override;
 	void  GetTrianglesForDebug(std::vector<Vec3> &outTriangles, const Vec3 &inScale) const override;
 	void  SaveBinaryState(StreamOut &inStream) const override;
+	// §12.3 Cache-Pfad: kompilierter Zustand (Polyeder, Kanten, Shrink-Wrap,
+	// Masseneigenschaften) — spart den kompletten QuickHull-Lauf.
+	void  SaveCompiledState(StreamOut &inStream) const;
+	static Result<Ref<ConvexHullShape>> sRestoreCompiledState(StreamIn &inStream, uint32 inVersion);
 	uint64 GetContentHash() const override;
 	ShapeStats GetStats() const override;
 

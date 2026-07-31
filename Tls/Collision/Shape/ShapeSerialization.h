@@ -13,11 +13,51 @@
 //   - Version-Gate pro Feld beim Lesen
 //   - Shape-Graphen mit Dedup-Map, damit geteilte Sub-Shapes nicht vervielfacht werden
 #pragma once
+#include "ConvexShape.h"
 #include "Shape.h"
 #include <map>
 #include <unordered_map>
 
 namespace Tls {
+
+// §12.3: explizite Feld-Primitive. Vec3/Quat/AABox werden KOMPONENTENWEISE
+// geschrieben, nie als Struct-Blob — sizeof(Vec3) ist im SIMD-Build 16 Byte, im
+// skalaren 12. Ein memcpy-Format waere zwischen beiden Builds unlesbar.
+TLS_INLINE void WriteVec3(StreamOut &s, const Vec3 &v) { s.Write(v.x); s.Write(v.y); s.Write(v.z); }
+TLS_INLINE void WriteQuat(StreamOut &s, const Quat &q) { s.Write(q.x); s.Write(q.y); s.Write(q.z); s.Write(q.w); }
+TLS_INLINE void WriteAABox(StreamOut &s, const AABox &b) { WriteVec3(s, b.mMin); WriteVec3(s, b.mMax); }
+TLS_INLINE Vec3 ReadVec3(StreamIn &s) { float x = s.Read<float>(), y = s.Read<float>(), z = s.Read<float>(); return Vec3(x, y, z); }
+TLS_INLINE Quat ReadQuat(StreamIn &s) { float x = s.Read<float>(), y = s.Read<float>(), z = s.Read<float>(), w = s.Read<float>(); return Quat(x, y, z, w); }
+TLS_INLINE AABox ReadAABox(StreamIn &s) { Vec3 mn = ReadVec3(s); Vec3 mx = ReadVec3(s); return AABox(mn, mx); }
+TLS_INLINE void WriteVec3Array(StreamOut &s, const std::vector<Vec3> &v)
+{
+	uint32 n = (uint32)v.size(); s.Write(n);
+	for (const Vec3 &e : v) WriteVec3(s, e);
+}
+TLS_INLINE bool ReadVec3Array(StreamIn &s, std::vector<Vec3> &out, uint32 inMax = (1u << 24))
+{
+	uint32 n = s.Read<uint32>();
+	if (s.IsFailed() || n > inMax) return false;
+	out.resize(n);
+	for (uint32 i = 0; i < n; ++i) out[i] = ReadVec3(s);
+	return !s.IsFailed();
+}
+TLS_INLINE void WritePlane(StreamOut &s, const TlsPlane &p) { WriteVec3(s, p.mNormal); s.Write(p.mConstant); }
+TLS_INLINE TlsPlane ReadPlane(StreamIn &s) { Vec3 n = ReadVec3(s); float c = s.Read<float>(); return TlsPlane(n, c); }
+TLS_INLINE void WriteMassProperties(StreamOut &s, const MassProperties &m)
+{
+	s.Write(m.mMass);
+	for (uint r = 0; r < 3; ++r) for (uint c = 0; c < 3; ++c) s.Write(m.mInertia(r, c));
+}
+TLS_INLINE MassProperties ReadMassProperties(StreamIn &s)
+{
+	MassProperties m;
+	s.Read(m.mMass);
+	for (uint r = 0; r < 3; ++r) for (uint c = 0; c < 3; ++c) m.mInertia(r, c) = s.Read<float>();
+	return m;
+}
+void WriteMaterials(StreamOut &s, const std::vector<Ref<PhysicsMaterial>> &inMaterials);
+bool ReadMaterials(StreamIn &s, std::vector<Ref<PhysicsMaterial>> &outMaterials);
 
 // Formatversion des kompilierten Shape-Caches. Bei JEDER Layout-Aenderung erhoehen.
 //   1 = Ausgangsformat

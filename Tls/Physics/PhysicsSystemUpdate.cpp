@@ -302,6 +302,7 @@ void PhysicsSystem::StoreImpulses()
 			cache.mNormalImpulse[i] = c.mPoints[i].mNormalImpulse;
 			cache.mTangent1Impulse[i] = c.mPoints[i].mTangentImpulse1;
 			cache.mTangent2Impulse[i] = c.mPoints[i].mTangentImpulse2;
+			cache.mLocalPoint1[i] = c.mPoints[i].mLocalAnchor1;
 			cache.mFrictionAnchor1[i] = c.mPoints[i].mFrictionAnchor1;
 			cache.mFrictionAnchor2[i] = c.mPoints[i].mFrictionAnchor2;
 			cache.mHasFrictionAnchor[i] = c.mPoints[i].mHasFrictionAnchor ? 1 : 0;
@@ -472,6 +473,7 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 		FindCollisions(step_dt, inJobSystem);
 
 		// --- Kontakt-Cache aktualisieren (Warm Start ueber Feature-IDs, §3.3)
+		mNumWarmStartMisses = 0; mNumWarmStartMatches = 0; mNumWarmStartRecovered = 0;
 		mPrevContactCache.swap(mContactCache);
 		mContactCache.clear();
 		mContactConstraints.clear();
@@ -515,10 +517,15 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 				c.mRollingImpulse = it->mRollingImpulse;
 				c.mSpinImpulse = it->mSpinImpulse;
 				// Warm Starting ueber Feature-IDs, NICHT ueber Punktpositionen (§3.3)
+				uint32 used_prev = 0;                    // welche Vortick-Punkte schon vergeben sind
 				for (uint i = 0; i < c.mNumPoints; ++i)
+				{
+					bool matched = false;
 					for (uint j = 0; j < it->mNumPoints; ++j)
 						if (it->mFeatureIDs[j] == c.mPoints[i].mFeatureID)
 						{
+							matched = true;
+							used_prev |= (1u << j);
 							c.mPoints[i].mNormalImpulse = it->mNormalImpulse[j];
 							c.mPoints[i].mTangentImpulse1 = it->mTangent1Impulse[j];
 							c.mPoints[i].mTangentImpulse2 = it->mTangent2Impulse[j];
@@ -530,6 +537,40 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 							}
 							break;
 						}
+					// §3.3/§13.7: Findet die Feature-ID keinen Partner, ist der Punkt
+					// NEU — aber die Last, die er traegt, ist es nicht. Ohne Rueckfall
+					// startet er mit Impuls 0, und die Stuetzkraft des Manifolds bricht
+					// in EINEM Tick ein. Genau daran kippte ein 30-Block-Turm nach 5 s
+					// aus dem Stand (A7, Samples/DiagManifold: Tick 306 = 0 Fehlschlaege,
+					// Tick 307 = 3 Fehlschlaege, v springt 0.0013 -> 0.075).
+					//
+					// Die Regel "Warm Start ueber Feature-IDs, NICHT ueber Positionen"
+					// (§3.3) bleibt: die ID ist weiterhin die PRIMAERE Zuordnung. Nur
+					// wenn sie fehlschlaegt, wird der geometrisch naechste Vortick-Punkt
+					// uebernommen — deterministisch (kleinster Abstand, bei Gleichstand
+					// kleinster Index) und nur innerhalb einer engen Toleranz.
+					if (!matched)
+					{
+						const float tol = 4.0f * mSettings.mLinearSlop * GetLengthScale();
+						float best = tol * tol;
+						uint best_j = cInvalidIndex;
+						for (uint j = 0; j < it->mNumPoints; ++j)
+						{
+							if (used_prev & (1u << j)) continue;         // schon per ID vergeben
+							float d = (it->mLocalPoint1[j] - c.mPoints[i].mLocalAnchor1).LengthSq();
+							if (d < best) { best = d; best_j = j; }
+						}
+						if (best_j != cInvalidIndex)
+						{
+							c.mPoints[i].mNormalImpulse = it->mNormalImpulse[best_j];
+							c.mPoints[i].mTangentImpulse1 = it->mTangent1Impulse[best_j];
+							c.mPoints[i].mTangentImpulse2 = it->mTangent2Impulse[best_j];
+							used_prev |= (1u << best_j);
+							++mNumWarmStartRecovered;
+						}
+					}
+					if (matched) ++mNumWarmStartMatches; else ++mNumWarmStartMisses;
+				}
 				mEvents.push_back({ 1, key, mi });
 			}
 			else

@@ -17,6 +17,26 @@ struct ClipPoint { Vec3 mPos; uint32 mID; };
 static constexpr float cClipTolerance = 1.0e-4f;
 static constexpr float cWeldTolerance = 1.0e-3f;
 
+// §3.3/§13.7 Manifold-Flip-Flop: Ein Schnittpunkt, der praktisch AUF einer
+// Ecke der Eingangsflaeche liegt, ist geometrisch dieselbe Stelle wie diese Ecke.
+// Bekommt er trotzdem eine eigene "geclippt"-ID, wechselt die Feature-ID sobald
+// die Flaechen um Bruchteile eines Millimeters gegeneinander driften — und mit
+// ihr geht der Warm-Start-Impuls fuer diesen Punkt verloren.
+// Gemessen (A7, Samples/DiagManifold): ein 30-Block-Turm stand 5 s voellig still,
+// dann kippten in EINEM Tick die IDs von 00001000..1003 auf 80011000/00001000/
+// 00001001/80021002, der Warm-Start-Impuls fiel von 568 auf 529 — der Turm fiel um.
+// Deshalb: liegt der Schnittpunkt innerhalb der Schweisstoleranz an einer Ecke,
+// erbt er DEREN ID. Die Regel "Warm Start ueber Feature-IDs, nicht ueber
+// Positionen" (§3.3) bleibt damit unangetastet — die IDs werden nur stabil.
+static uint32 StableClipID(const Vec3 &inPoint, const ClipPoint &inPrev, const ClipPoint &inCur,
+                           uint32 inPlaneID, uint32 inFallbackID)
+{
+	const float tol2 = cWeldTolerance * cWeldTolerance;
+	if ((inPoint - inPrev.mPos).LengthSq() <= tol2) return inPrev.mID;
+	if ((inPoint - inCur.mPos).LengthSq() <= tol2) return inCur.mID;
+	return 0x80000000u | (inPlaneID << 16) | (inFallbackID & 0xffffu);
+}
+
 // Sutherland-Hodgman mit Feature-ID-Mitfuehrung (§3.3)
 void ClipAgainstPlane(const std::vector<ClipPoint> &inPoly, const TlsPlane &inPlane, uint32 inPlaneID,
                       std::vector<ClipPoint> &outPoly)
@@ -35,14 +55,16 @@ void ClipAgainstPlane(const std::vector<ClipPoint> &inPoly, const TlsPlane &inPl
 			if (prev_d > 0.0f)
 			{
 				float t = prev_d / (prev_d - cur_d);
-				outPoly.push_back({ prev.mPos + (cur.mPos - prev.mPos) * t, 0x80000000u | (inPlaneID << 16) | (cur.mID & 0xffffu) });
+				Vec3 p = prev.mPos + (cur.mPos - prev.mPos) * t;
+				outPoly.push_back({ p, StableClipID(p, prev, cur, inPlaneID, cur.mID) });
 			}
 			outPoly.push_back(cur);
 		}
 		else if (prev_d <= 0.0f)
 		{
 			float t = prev_d / (prev_d - cur_d);
-			outPoly.push_back({ prev.mPos + (cur.mPos - prev.mPos) * t, 0x80000000u | (inPlaneID << 16) | (prev.mID & 0xffffu) });
+			Vec3 p = prev.mPos + (cur.mPos - prev.mPos) * t;
+			outPoly.push_back({ p, StableClipID(p, prev, cur, inPlaneID, prev.mID) });
 		}
 		prev = cur; prev_d = cur_d;
 	}

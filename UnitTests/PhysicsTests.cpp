@@ -320,3 +320,33 @@ TEST_CASE("S4 Solver", "Restitution: Ball springt, aber nie hoeher als der Start
 	CHECK_MSG(max_y < 5.0f, "er darf nie hoeher springen als der Startpunkt (§2.3 Restitution separat)");
 	std::printf("\n      maximale Sprunghoehe %.3f m (Start 5.0, e=0.8 -> erwartet ~3.2) ", max_y);
 }
+
+// A7 (Docs/ABWEICHUNGEN.md): Ein Turm, der still steht, muss auch im Warm-Start
+// still bleiben. Jeder Feature-ID-Fehlschlag ist ein verlorener akkumulierter
+// Impuls — gemessen sprang die Geschwindigkeit im Tick des ersten Fehlschlags
+// von 0.0013 auf 0.075 m/s (Samples/DiagManifold).
+TEST_CASE("S3 Narrowphase", "Warm-Start: ruhender Stapel verliert keine Feature-IDs")
+{
+	World w;
+	w.mSystem.GetPhysicsSettings().mAllowSleeping = false;
+	w.AddGround();
+	for (int i = 0; i < 10; ++i) w.AddBox(Vec3(0.5f, 0.25f, 0.5f), RVec3(0, 0.25f + i * 0.5f, 0));
+	w.Step(180);                                  // einschwingen
+
+	uint misses = 0, matches = 0, recovered = 0, worst_tick = 0;
+	for (int t = 0; t < 600; ++t)
+	{
+		w.Step(1);
+		uint m = w.mSystem.GetNumWarmStartMisses();
+		if (m > worst_tick) worst_tick = m;
+		misses += m;
+		matches += w.mSystem.GetNumWarmStartMatches();
+		recovered += w.mSystem.GetNumWarmStartRecovered();
+	}
+	float miss_rate = matches + misses > 0 ? (float)misses / (float)(matches + misses) : 0.0f;
+	CHECK_MSG(miss_rate < 0.01f, "ein ruhender Stapel darf praktisch keine Feature-IDs verlieren");
+	// Und was doch verloren geht, muss die geometrische Rueckfall-Zuordnung auffangen
+	if (misses > 0) CHECK_MSG(recovered * 2 >= misses, "die Rueckfall-Zuordnung muss den Grossteil auffangen");
+	std::printf("\n      10 Bloecke, 600 Ticks: %u Treffer, %u Fehlschlaege (%.3f %%), %u gerettet, max %u/Tick ",
+		matches, misses, 100.0 * miss_rate, recovered, worst_tick);
+}

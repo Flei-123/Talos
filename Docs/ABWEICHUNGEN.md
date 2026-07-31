@@ -18,7 +18,8 @@ Status-Legende: **[E]** = Entscheidung nötig · **[I]** = nur Information ·
 | **Messung** | Ruhe-Durchdringung eines Stapels ≈ `n(n+1)/2 · g/ω²`, also ∝ 1/hertz². 30-Block-Turm: **0,347 m bei 30 Hz → 0,095 m bei 60 Hz**. Hertz-Sweep bei n=10: 15/30/60/120 Hz → 0,1300 / 0,0363 / 0,0092 / 0,0023 m (jede Verdopplung ÷3,96 ≈ ÷4). |
 | **Warum** | 60 Hz ist bei 4 Substeps @ 60 Hz **exakt die Stabilitätskappe** `0.25/h`, also der steifste noch stabile Wert. Ein Turm mit 30 Hz erfüllt die Abnahme aus §18 S4 nicht. |
 | **Nebenfund** | Die Kappe wurde **vor** der Verdopplung für statische Kontakte angewandt → Federfrequenz über der Stabilitätsgrenze. Reihenfolge korrigiert (erst verdoppeln, dann kappen). Das ist ein echter Bugfix, keine Abweichung. |
-| **Vorschlag** | EDD §2.4 auf `mContactHertz = 60` ändern und die Herleitung `|s| = V/(h·ω²)` aufnehmen. |
+| **ENTSCHEIDUNG (Justin, 31.07.)** | **EDD wird korrigiert** — der Wert 30 war falsch abgeschrieben. Der Fix (erst verdoppeln, dann kappen) ist richtig. |
+| **Nachtrag** | Justins Einwand bestätigt: 0,095 m Restsenkung bei n=30 ist mehr als die Theorie `n(n+1)/2·g/ω² ≈ 0,03 m` — Faktor 3 offen. **Der Hebel sind Substeps, nicht hertz** (Kappe `0.25/h`). Gemessen am Turm ohne Sleeping bei GLEICHER Gesamtarbeit: 8 Substeps/1 Iteration → Kollaps bei Tick 720, 4 Substeps/2 Iterationen → 540. 16 Substeps/1 → **1020**, 4 Substeps/4 → 660. **„Small Steps" (§2.2) schlägt Iterationen bei gleichen Kosten — belegt.** |
 
 ## A2 — Reibungsgenauigkeit besser als gefordert **[I]**
 
@@ -27,7 +28,7 @@ Status-Legende: **[E]** = Entscheidung nötig · **[I]** = nur Information ·
 | **EDD** | §18 S5: „`atan(mu)`-Test besteht auf **±0,1°** für mu = 0,2/0,5/0,8" |
 | **Gemessen** | **±0,06°** über mu = 0,1…1,0 (schlechtester Wert 0,062°) |
 | **Warum** | Nach dem Fix der anisotropen Tangentialmasse (Docs/BEFUNDE.md §8). Vorher −0,81° bei mu = 0,8, also **außerhalb** der EDD-Vorgabe. |
-| **Vorschlag** | Nichts ändern. Der Regressionstest nagelt ±0,2° fest (Sicherheitsabstand). |
+| **ENTSCHEIDUNG (Justin, 31.07.)** | **EDD-Kriterium bleibt bei ±0,1°**, der Messwert ±0,06° gehört nach BEFUNDE.md. Übererfüllung wird nicht zur Vorgabe gemacht. |
 
 ## A3 — Solver-Parameter, die das EDD nicht nennt **[D]**
 
@@ -53,7 +54,8 @@ Neu in `PhysicsSettings`, weil sie sich als Messgröße oder Stellschraube als n
 | **Problem** | „Verbund" ist nicht definiert. Als **serielle Kette** (40 Gelenke hintereinander, 20 m Hebel) schafft das **kein** iterativer Solver. |
 | **Messung** | Serieller Kragarm: 2 Glieder 0,004 m · 5 → 0,115 m · 10 → 1,64 m · 20 → 3,67 m · 40 → 29,96 m. Kompakter Verbund (8×5-Raster, Spannbaum, auf dem Boden): **0,00067 m** bei 4,08 ms/Tick. |
 | **Umgesetzt** | Der Test prüft den **kompakten Verbund**. Der Kragarm ist als gemessene Grenze in BEFUNDE.md dokumentiert. |
-| **Entscheidung nötig** | Soll TALOS serielle Ketten dieser Länge können? Dann braucht es **Featherstone/MultiBody** (§17.1, dort als optional, 60–90 MT). Sonst: Formulierung in §18 S8 präzisieren. |
+| **ENTSCHEIDUNG (Justin, 31.07.)** | **Kein Featherstone.** Ein 40-Glied-Kragarm mit 20 m Hebel ist der härteste denkbare Fall — jedes Gelenk trägt das Moment aller äußeren Glieder, das wächst quadratisch. Cattos „lange Ketten" sind *hängende* Ketten, keine Kragarme; das schafft auch Jolt nicht. **§18 S8 wird umformuliert: „500-Body-Verbund, Spannbaum-Topologie, max. Kettentiefe 8".** Der Kragarm bleibt als gemessene Grenze in BEFUNDE.md. Featherstone bleibt bei §17 — nur als Paket mit Robotik-Ökosystem, nicht einzeln. |
+| **Status** | Der Test bildet genau das ab: 8×5-Raster, Spannbaum, Kettentiefe ≤ 8 → 0,00067 m. **Erledigt.** |
 
 ## A5 — §13.8 Reibungsanker sind bei gesättigten Kontakten wirkungslos **[E]**
 
@@ -62,7 +64,9 @@ Neu in `PhysicsSettings`, weil sie sich als Messgröße oder Stellschraube als n
 | **EDD** | §13.8: Reibungs-**Ankerpunkte** statt reiner Geschwindigkeitsreibung — „ohne sie driftet ein hoher Stapel tangential weg". |
 | **Gemessen** | `FANCHOR=0` ändert den kritischen Winkel um **0,0002°**. Grund: Die Anker werden bei Sättigung *jede Iteration* zurückgesetzt, der Drift ist dann immer ≈ 0 → Bias ≈ 0. |
 | **Status** | Der Code ist da und korrekt, greift aber nur bei **haftenden** Kontakten. Ob das die Absicht von §13.8 war, ist offen. |
-| **Entscheidung nötig** | Anker auch bei Sättigung mitführen (echter Stick-Slip) oder §13.8 präzisieren? |
+| **ENTSCHEIDUNG (Justin, 31.07.)** | **§13.8 präzisieren, kein Codeumbau.** Bei Sättigung gleitet der Kontakt; ein Haft-Anker ist dort per Definition ungültig. Der Code ist korrekt, die Formulierung war schlampig. |
+| **Neue Fassung §13.8** | „Reibungsanker wirken bei **haftenden** Kontakten und verhindern tangentiales Kriechen. Bei gesättigter Reibung greifen sie nicht — das ist Coulomb, kein Mangel." |
+| **Status** | **Erledigt** (Doku-Korrektur). |
 
 ## A6 — `mApplyGyroscopicForce` ohne messbare Wirkung **[E]**
 
@@ -71,16 +75,78 @@ Neu in `PhysicsSettings`, weil sie sich als Messgröße oder Stellschraube als n
 | **EDD** | §11.1: gyroskopische Kräfte optional pro Body, implizit gelöst (Dzhanibekov). |
 | **Gemessen** | `GYRO=0` liefert im Turm-Test **bit-identische** Ergebnisse. Der Pfad existiert (`IntegrateVelocities`), wird aber vom Test nicht angeregt. |
 | **Status** | Nicht widerlegt, nur **unbelegt**. Es fehlt ein Dzhanibekov-Test (frei rotierender Körper mit drei ungleichen Trägheitsmomenten). |
-| **Offen** | Test nachziehen, dann entscheiden. |
+| **ENTSCHEIDUNG (Justin, 31.07.)** | Test bauen (~½ Tag): freier Körper, Trägheitsmomente 1/2/3, Anfangsdrall **knapp neben der mittleren Achse**. Erwartung: periodisches Umklappen. Passiert nichts, ist der implizite Pfad tot. „`GYRO=0` bit-identisch im Turm-Test ist kein Befund — ein Turm regt das nicht an." |
+| **Status** | Test steht aus. |
 
-## A7 — Langzeit-Instabilität ohne Sleeping **[E]**
+## A7 — Langzeit-Instabilität ohne Sleeping **[URSACHE BEWIESEN, Fix unvollständig]**
 
-| | |
-|---|---|
-| **Gemessen** | 30-Block-Turm mit `mAllowSleeping = false`: steht 540–780 Ticks **völlig still** (`max_r < 1e-5`, v ≈ 4e-4) und kippt dann durch einen **diskreten** Anstoß (v springt in einem Tick auf 6e-2). |
-| **Status** | Mit Sleeping schläft der Turm vorher ein, deshalb schlägt kein Test an. Ursache noch nicht gefunden (Verdacht: Manifold-/Feature-ID-Wechsel oder Warm-Start-Verlust). |
-| **EDD** | §13.7 „Jitter-Quellen" fordert genau das nicht. |
-| **Offen** | Muss vor Phase G (Härtung §13) geklärt sein. |
+**Justins These (31.07.):** *„Der Turm senkt sich langsam weiter. Irgendwann
+überschreitet ein Kontaktpunkt die `speculativeDistance` und fällt aus dem
+Manifold. Damit geht einseitig der Warm-Start-Impuls verloren → Kippmoment."*
+
+### Messung (`Samples/DiagManifold`, 30 Blöcke, Sleeping aus)
+
+| Tick | max\|v\| | Manifold-Punkte | Warm-Start-Fehlschläge |
+|---|---|---|---|
+| 0–300 | 0,163 → **0,0009** | 120 | **0** |
+| **307** | **0,075** | **120** | **3** |
+| 360 | 0,204 | 120 | 8 |
+| 592 | > 1,0 | 120 | 7 | 
+
+**Der Mechanismus ist bewiesen:** 306 Ticks lang **null** Fehlschläge und ein
+Turm, der praktisch stillsteht. Im Tick des **ersten** Fehlschlags springt die
+Geschwindigkeit um Faktor 58. Das ist kein Drift, das ist genau das diskrete
+Ereignis aus der These.
+
+### Korrektur an der These: der Auslöser ist ein anderer
+
+Die **Punktzahl bleibt konstant bei 120** — es fällt *kein* Punkt aus dem
+Manifold. Stattdessen **kippen die Feature-IDs**:
+
+```
+vorher  00001000 00001001 00001002 00001003     (vier Flächen-Ecken)
+jetzt   80011000 00001000 00001001 80021002     (zwei davon jetzt Clip-Punkte)
+```
+
+Das Bit `0x80000000` markiert einen im Sutherland-Hodgman-Clipping **erzeugten**
+Schnittpunkt. Die Fläche driftet um Bruchteile eines Millimeters, eine Ecke
+rutscht über die Seitenebene, und der Punkt bekommt eine neue ID — obwohl er
+geometrisch fast an derselben Stelle liegt. Das ist der **Manifold-Flip-Flop**
+aus §13.7, nicht ein Ausfall über `speculativeDistance`.
+
+**Die Konsequenz ist identisch mit der These:** verlorener Warm-Start-Impuls →
+einseitiger Stützkraftverlust → Kippmoment. Und der Zusammenhang mit der
+Senkungsfrage besteht ebenfalls — die Senkung erzeugt erst die Drift, die die
+IDs kippen lässt. **Eine Ursache, nicht zwei.**
+
+### Umgesetzte Gegenmaßnahmen
+
+1. **Stabile Clip-IDs** (`StableClipID` in `CollideConvexVsConvex.cpp`): Liegt ein
+   Schnittpunkt innerhalb der Schweißtoleranz an einer Ecke der Eingangsfläche,
+   **erbt er deren ID**, statt eine eigene „geclippt"-ID zu bekommen.
+2. **Geometrische Rückfall-Zuordnung** im Warm-Start: Findet die Feature-ID keinen
+   Partner, wird der geometrisch nächste Vortick-Punkt übernommen — deterministisch
+   (kleinster Abstand, bei Gleichstand kleinster Index), nur innerhalb
+   `4·linearSlop`, und nur für Vortick-Punkte, die nicht schon per ID vergeben sind.
+   **§3.3 bleibt gewahrt:** die ID ist weiterhin die *primäre* Zuordnung.
+3. **Zähler** `GetNumWarmStartMisses/Matches/Recovered()` als dauerhafte Diagnose.
+
+### Stand
+
+| | vorher | nachher |
+|---|---|---|
+| n=20, Kollaps bei Tick | 780 | **3060** |
+| n=30, Sprunghöhe bei Tick 307 | 0,075 | 0,046 |
+
+**Noch nicht gelöst.** Der Turm kippt weiterhin, nur deutlich später. Von 3
+Fehlschlägen wird bisher 1 gerettet — die übrigen liegen weiter als
+`4·linearSlop` vom Vorgänger entfernt, sind also echte geometrische Wechsel.
+Regressionstest steht (`S3 Narrowphase / Warm-Start: ruhender Stapel verliert
+keine Feature-IDs` — 10 Blöcke, 600 Ticks, **0 Fehlschläge**).
+
+**Nächster Schritt:** Der eigentliche Hebel ist laut Messung die Senkung selbst
+(siehe A1-Nachtrag: Substeps). Weniger Senkung → weniger Drift → die IDs kippen
+gar nicht erst.
 
 ## A8 — Test-Fehler im EDD-nahen Testcode (behoben, zur Information) **[I]**
 
@@ -124,7 +190,9 @@ hatte nur ein manuelles `Sort()` — Regel Q2 verlangt aber, dass die Ergebnisse
 | **EDD** | §18 S12 Abnahme: „**Bit-identisch bei 1..16 Threads.** ≥ 5× Speedup auf 8 Kernen." |
 | **Erfüllt** | Bit-Identität: **ja**, Hash `ef32da59106b7473` identisch über seriell + 9 Thread-Konfigurationen (1/2/3/4/5/7/8/11/16). |
 | **Nicht prüfbar** | Der Server hat **4 Kerne** und läuft geteilt. Gemessen ~0,95–1,05× auf einer Szene mit 478 Körpern — die ist allerdings broadphase-/narrowphase-dominiert, nicht solver-dominiert. |
-| **Entscheidung nötig** | Messung auf 8+ Kernen nachholen (z. B. auf FLEI-ONE, Ryzen 7 3800X mit 8 Kernen) und dann bewerten. |
+| **ENTSCHEIDUNG (Justin, 31.07.)** | Auf **FLEI-ONE** nachmessen (Ryzen 7 3800X, 8 Kerne). Kein MSVC-Setup: **WSL2 + clang**, gleiche Toolchain wie hier. |
+| **⚠️ Wichtig** | Die Messszene muss **solver-dominiert** sein. Die bisherige 478-Körper-Szene ist broadphase-lastig und misst das Falsche. |
+| **Status** | Benchmark-Szene und WSL2-Lauf stehen aus. |
 
 ## A13 — Job-Dispatch pro Farbtopf machte Multithreading **langsamer** **[I, behoben]**
 
@@ -165,6 +233,29 @@ Alles nachgebaut und headless per zählendem Renderer belegt.
 | **Gebaut** | Kompletter Cache-Pfad: Header (Magic + Version + Endianness + `sizeof(Real)`), Feld-für-Feld mit **Version-Gate**, Shape-Graph mit **Dedup-Map**, `ShapeCache` mit Content-Hash-Schlüssel nach **Regel S1**. Abnahme belegt: v1-Asset lädt in v2, neues Feld auf Default. |
 | **Offen** | (a) Der **Settings-Pfad** (das eigentliche Archivformat) fehlt weiterhin — es gibt keine `BoxShapeSettings` o. ä. (b) Für Mesh/HeightField/ConvexHull ist nur der Rebake-Weg vorgesehen, kein Cache-Eintrag. |
 | **Entscheidung nötig** | §12.3 empfiehlt selbst eine **fertige Bibliothek** statt Eigenbau-Reflection („6 MT statt 15"). Soll ich das Settings-Reflection-System selbst bauen, oder bleibt der Cache-Pfad plus Rebake ausreichend? |
+
+---
+
+## A17 — Cache-Priorisierung war invertiert **[I, behoben]**
+
+| | |
+|---|---|
+| **Justins Befund (31.07.)** | „Cache existiert für Box/Sphere/Capsule — dort ist er wertlos, der Bake sind drei Floats. Cache fehlt für Mesh/HeightField/ConvexHull — dort kostet der Bake BVH-Bau, Quantisierung und QuickHull. Das ist genau verkehrt herum." |
+| **Umgesetzt** | Cache-Pfad für Mesh, HeightField und ConvexHull nachgezogen (`ShapeCompiledState.cpp`). |
+| **Gemessen** | Mesh mit 16.200 Dreiecken: Bake **16,23 ms** vs. Cache-Laden **0,78 ms** = **20,8×**. ConvexHull aus 2000 Punkten: Bake **19,63 ms** vs. **0,02 ms** = **1282×**. Simulation mit Cache-Mesh bit-identisch. Dedup greift auch dort: 3× dasselbe Mesh im Compound = 56.854 statt 170.142 Bytes. |
+| **Format** | Feld für Feld, **komponentenweise** — `sizeof(Vec3)` ist im SIMD-Build 16, im skalaren 12; ein `memcpy`-Format wäre zwischen den Builds unlesbar. |
+
+## A18 — Regel R-POD festgeschrieben **[I, erledigt]**
+
+Justins Entscheidung (31.07.): Settings-Structs sind **POD** — keine Zeiger, keine
+virtuellen Methoden, keine STL-Container außer `vector<POD>`. Dann genügt derselbe
+Feld-für-Feld-Serializer mit Version-Gate wie beim Cache; **kein Reflection-System**
+(~4–5 MT statt 15, null neue Abhängigkeiten).
+
+Festgeschrieben in **`Docs/REGELN.md`** (R-POD) mit Compile-Zeit-Prüfung
+`TLS_ASSERT_POD_SETTINGS(T)` in `Tls/Core/PodCheck.h`. Die **Implementierung** des
+Settings-Pfads ist bewusst vertagt, bis es echte Assets gibt — die *Regel* gilt ab
+sofort, weil sie rückwirkend teuer ist und der Code nicht.
 
 ---
 

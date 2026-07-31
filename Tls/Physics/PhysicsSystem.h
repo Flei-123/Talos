@@ -93,6 +93,9 @@ struct CachedContact
 	float  mSpinImpulse = 0.0f;
 	// §13.8: Reibungs-ANKERPUNKTE statt reiner Geschwindigkeitsreibung.
 	// Ohne sie driftet ein hoher Stapel tangential weg ("Kartenhaus").
+	// §3.3 Rueckfall-Zuordnung: lokale Lage jedes Punktes am VORTICK. Wird nur
+	// gebraucht, wenn die Feature-ID nicht mehr passt (Manifold-Flip-Flop, §13.7).
+	Vec3   mLocalPoint1[cMaxContactPoints];
 	Vec3   mFrictionAnchor1[cMaxContactPoints], mFrictionAnchor2[cMaxContactPoints];
 	uint8  mHasFrictionAnchor[cMaxContactPoints] = { 0,0,0,0 };
 	bool   mSliding = false;             // §4.3 Regel F2: Simulationszustand, kein Cache
@@ -233,6 +236,13 @@ public:
 	                  const ObjectLayerFilter &inLayerFilter = ObjectLayerFilter()) const;
 
 	// §3.4 Linear Cast (opt-in CCD). Statistik des letzten Updates.
+	// §3.3/§13.7: Punkte, die im Warm-Start KEINE passende Feature-ID im
+	// Vortick-Cache gefunden haben. Jeder Fehlschlag ist ein verlorener
+	// akkumulierter Impuls — die haeufigste Jitter- und Kipp-Ursache.
+	uint GetNumWarmStartMisses() const { return mNumWarmStartMisses; }
+	uint GetNumWarmStartMatches() const { return mNumWarmStartMatches; }
+	// Fehlschlaege, die ueber die geometrische Rueckfall-Zuordnung gerettet wurden
+	uint GetNumWarmStartRecovered() const { return mNumWarmStartRecovered; }
 	uint GetNumCCDCasts() const { return mNumCCDCasts; }
 	uint GetNumCCDHits() const { return mNumCCDHits; }
 
@@ -243,6 +253,7 @@ private:
 	std::vector<RVec3>  mCCDPrevPositions;
 	std::vector<Quat>   mCCDPrevRotations;
 	uint mNumCCDCasts = 0, mNumCCDHits = 0;
+	uint mNumWarmStartMisses = 0, mNumWarmStartMatches = 0, mNumWarmStartRecovered = 0;
 	// Lazy-Rebuild der Broadphase fuer Queries vor dem ersten Update
 	mutable bool mBroadPhaseValid = false;
 	void EnsureBroadPhase() const;

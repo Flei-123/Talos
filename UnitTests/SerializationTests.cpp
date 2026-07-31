@@ -239,3 +239,64 @@ TEST_CASE("S14 Serialisierung", "Regel S1: Cache per Content-Hash, Versionsbruch
 	CHECK(broken.GetStats().mVersionRejects == 1);
 	std::printf("\n      Hash-Treffer, %u Eintrag geladen, Versionsbruch verworfen ", loaded.GetNumEntries());
 }
+
+// ---------------------------------------------------------------- Regel R-POD
+#include "../Tls/Core/PodCheck.h"
+
+namespace {
+
+// So MUSS ein Settings-Struct aussehen (Docs/REGELN.md, R-POD):
+// nur Skalare, Math-Typen und geschachtelte POD-Structs. Verweise auf andere
+// Shapes sind INDIZES in eine flache Liste, keine Zeiger.
+struct ExampleBoxShapeSettings
+{
+	Vec3   mHalfExtent = Vec3(0.5f, 0.5f, 0.5f);
+	float  mConvexRadius = 0.05f;
+	float  mDensity = 1000.0f;
+	uint64 mUserData = 0;
+};
+TLS_ASSERT_POD_SETTINGS(ExampleBoxShapeSettings);
+
+struct ExampleCompoundSubShapeSettings
+{
+	Vec3   mPosition = Vec3::sZero();
+	Quat   mRotation = Quat::sIdentity();
+	uint32 mShapeIndex = 0;          // INDEX, kein Ref<Shape>
+	uint32 mUserData = 0;
+};
+TLS_ASSERT_POD_SETTINGS(ExampleCompoundSubShapeSettings);
+
+} // anonymous
+
+TEST_CASE("S14 Serialisierung", "Regel R-POD: Settings-Structs sind POD und ohne Reflection serialisierbar")
+{
+	// Compile-Zeit ist die eigentliche Pruefung (TLS_ASSERT_POD_SETTINGS oben).
+	CHECK(IsPodSettings<ExampleBoxShapeSettings>::value);
+	CHECK(IsPodSettings<ExampleCompoundSubShapeSettings>::value);
+	// Gegenprobe: ein Struct mit std::string bricht die Regel
+	struct Bad { std::string mName; };
+	CHECK(!IsPodSettings<Bad>::value);
+
+	// Und der Punkt der Regel: derselbe Feld-fuer-Feld-Serializer wie beim Cache
+	// reicht aus — kein Reflection-System noetig.
+	ExampleBoxShapeSettings a;
+	a.mHalfExtent = Vec3(1.0f, 2.0f, 3.0f); a.mConvexRadius = 0.02f;
+	a.mDensity = 1234.0f; a.mUserData = 99;
+	StreamOutBuffer out;
+	{
+		AssetHeader h; h.Write(out);
+		WriteVec3(out, a.mHalfExtent);
+		out.Write(a.mConvexRadius); out.Write(a.mDensity); out.Write(a.mUserData);
+	}
+	ExampleBoxShapeSettings b;
+	{
+		StreamInBuffer in(out.mData);
+		AssetHeader h; CHECK(h.Read(in));
+		b.mHalfExtent = ReadVec3(in);
+		in.Read(b.mConvexRadius); in.Read(b.mDensity); in.Read(b.mUserData);
+	}
+	CHECK_NEAR(b.mHalfExtent.y, 2.0f, 1e-6);
+	CHECK_NEAR(b.mDensity, 1234.0f, 1e-6);
+	CHECK(b.mUserData == 99);
+	std::printf("\n      POD-Pruefung zur Compile-Zeit, %zu Bytes ohne Reflection ", out.mData.size());
+}

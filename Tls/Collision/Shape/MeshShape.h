@@ -44,6 +44,10 @@ public:
 	void  GetTrianglesForDebug(std::vector<Vec3> &outTriangles, const Vec3 &inScale) const override;
 	void  GetActiveEdgesForDebug(std::vector<Vec3> &outLines, const Vec3 &inScale) const override;
 	void  SaveBinaryState(StreamOut &inStream) const override;
+	// §12.3 Cache-Pfad: KOMPILIERTER Zustand (BVH, Reihenfolge, Active-Edges).
+	// Genau hier lohnt sich der Cache — der Bake kostet den BVH-Bau.
+	void  SaveCompiledState(StreamOut &inStream) const;
+	static Result<Ref<MeshShape>> sRestoreCompiledState(StreamIn &inStream, uint32 inVersion);
 	uint64 GetContentHash() const override;
 	ShapeStats GetStats() const override;
 
