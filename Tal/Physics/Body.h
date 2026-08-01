@@ -131,7 +131,7 @@ public:
 	// --- intern
 	void CalculateWorldSpaceBounds()
 	{
-		mBounds = mShape->GetWorldSpaceBounds(GetWorldTransform(), mScale);
+		mBounds = mShape->GetWorldSpaceBoundsSafe(GetWorldTransform(), mScale);
 	}
 	Vec3 GetSleepTestPoint(uint inIndex) const
 	{

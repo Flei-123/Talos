@@ -911,8 +911,10 @@ void SoftBody::SaveState(StreamOut &inStream) const
 {
 	uint32 n = (uint32)mVertices.size();
 	inStream.Write(n);
-	Vec3 p = ToVec3(mPosition);
-	inStream.Write(p);
+	// Die Wurzel in VOLLER Weltgenauigkeit sichern. Sie als float zu schreiben
+	// hat im Double-Modus den Rollback zerstoert: die Vertices kamen bitgenau
+	// zurueck, die Wurzel gerundet — und damit jeder Weltpunkt (§13.2).
+	inStream.Write(mPosition);
 	for (const SoftBodyVertex &v : mVertices)
 	{
 		inStream.Write(v.mPosition);
@@ -927,9 +929,7 @@ bool SoftBody::RestoreState(StreamIn &inStream)
 	uint32 n = 0;
 	inStream.Read(n);
 	if (n != mVertices.size()) { inStream.SetFailed(); return false; }   // §13.9
-	Vec3 p;
-	inStream.Read(p);
-	mPosition = ToRVec3(p);
+	inStream.Read(mPosition);
 	mTotalMass = 0.0f;
 	for (SoftBodyVertex &v : mVertices)
 	{

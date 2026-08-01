@@ -594,3 +594,61 @@ Constraint ist nicht wirkungslos, er wird nicht verletzt.
 fixiert **zwei** Reihen. Dann ist der Effekt eindeutig: Durchhang 0,013 m
 (Compliance 1e-7) gegen 0,302 m (Compliance 1,0). Beide Fälle stehen als Samples
 (`soft_bend_stiff`, `soft_bend_loose`).
+
+
+---
+
+## A38 — float32 bei großen Weltkoordinaten: gemessen statt behauptet **[E, entschieden]**
+
+**Gefunden durch:** `UnitTests/PrecisionTests.cpp` (§18 S25).
+
+§13.2 sagt die Auflösung von float32 voraus. Dieser Stand misst sie an einer
+Kiste, die mit 5 m/s losgeschickt und von Reibung gestoppt wird:
+
+| Abstand | Theorie (ULP) | gemessene Abweichung der Gleitstrecke |
+|---|---|---|
+| 1 km | 6·10⁻⁵ m | 0,04 mm |
+| 10 km | 1·10⁻³ m | 0,6 mm |
+| 100 km | 8·10⁻³ m | **65 mm** |
+
+**Falle bei der Messung:** eine *ruhende* Kiste taugt nicht. Bei 100 km bleibt
+sie in float scheinbar perfekt still (Jitter exakt 0,000 m), weil jede Bewegung
+unter die Auflösung fällt. Diese „Stille" ist der Fehler — nicht sein Fehlen.
+Wer Präzision testet, muss etwas messen, das sich BEWEGT.
+
+**Entscheidung:** kein Fix im float-Pfad. Zwei dokumentierte Gegenmittel:
+`ShiftWorld` (kostenlos, Einzelspieler) und `TAL_DOUBLE_PRECISION`. Beide sind
+gebaut und getestet, siehe `Docs/PRECISION.md`.
+
+---
+
+## A39 — Manifold-Punkte sind jetzt basis-relativ **[I, umgebaut]**
+
+**Anlass:** Der Double-Modus (§18 S25) übersetzte zwar, simulierte aber Unsinn:
+37 von 184 Tests fielen um (Türme kippten, Reibung stimmte nicht, ein Block
+landete bei y = −14372).
+
+**Ursache:** Die Narrowphase rechnete weiter in float, bekam aber absolute
+Weltkoordinaten. Sobald `RVec3` double war, wurden Kontaktpunkte und
+Schwerpunkte in **verschiedenen** Bezugsrahmen gemischt.
+
+**Umbau (Regel N1):**
+- `ContactManifold::mBaseOffset` — Kontaktpunkte sind relativ, nie absolut.
+- `CollisionDispatch` rechnet die Transforms auf `Mat44` relativ zur Basis um
+  und ruft damit die unveränderte float-Narrowphase.
+- `PrepareContactConstraint` zieht die Schwerpunkte in denselben Rahmen.
+- `SolveContact` nimmt Body 1 als Bezugspunkt und bildet die Differenz in double.
+- Shape-Casts melden Treffer *während* des Sweeps — dafür gibt es einen
+  zwischengeschalteten Collector, der zurück in Weltkoordinaten rechnet, ohne
+  die Early-Out-Logik zu zerstören.
+
+**Der float-Pfad blieb bit-identisch.** Im float-Modus ist die Basis immer null,
+und `x - 0 == x`. Beleg: System-Hash der Referenzszene vor und nach dem Umbau
+`54d72293376392c5`, SIMD wie skalar.
+
+**Rest-Befund:** `ShiftWorld` **mitten im Lauf** ist auch im Double-Modus nicht
+bitgenau (gemessen 6,3·10⁻⁵ m nach 60 Ticks eines kippenden Turms, in float
+6,2·10⁻⁴ m). Das liegt nicht am Verfahren, sondern an der Szene: `1000 + x`
+rundet in double anders als `x`, und ein kippender Turm ist chaotisch. Vor dem
+ersten Tick verschoben ist der Zustand **bitgenau** identisch — das ist der
+Fall, der für Streaming-Welten zählt.

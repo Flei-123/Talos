@@ -5,6 +5,7 @@
 #include "DetLog.h"
 #include "Profiler.h"
 #include "JobSystem.h"
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
@@ -319,5 +320,57 @@ void JobSystemThreadPool::WaitFor(const std::vector<JobHandle> &inJobs)
 	}
 }
 void JobSystemThreadPool::Destroy(JobHandle inJob) { delete inJob; }
+
+
+// ---------------------------------------------------------------- Error-Callback §13.9
+static ErrorCallback gCategoryCallback = nullptr;
+static void         *gErrorUser = nullptr;
+static std::atomic<uint32> gErrorCounts[3] = { {0}, {0}, {0} };
+
+const char *ErrorCategoryString(EErrorCategory inCategory)
+{
+	switch (inCategory)
+	{
+	case EErrorCategory::InvalidParameter:   return "InvalidParameter";
+	case EErrorCategory::DebugWarning:       return "DebugWarning";
+	case EErrorCategory::PerformanceWarning: return "PerformanceWarning";
+	}
+	return "Unknown";
+}
+
+void SetErrorCallback(ErrorCallback inCallback, void *inUser) { gCategoryCallback = inCallback; gErrorUser = inUser; }
+ErrorCallback GetErrorCallback() { return gCategoryCallback; }
+
+uint32 GetErrorCount(EErrorCategory inCategory)
+{
+	return gErrorCounts[(uint)inCategory].load(std::memory_order_relaxed);
+}
+void ResetErrorCounts()
+{
+	for (uint i = 0; i < 3; ++i) gErrorCounts[i].store(0, std::memory_order_relaxed);
+}
+
+void ReportError(EErrorCategory inCategory, const char *inFormat, ...)
+{
+	gErrorCounts[(uint)inCategory].fetch_add(1, std::memory_order_relaxed);
+	if (gCategoryCallback == nullptr)
+	{
+#ifdef TAL_ENABLE_ASSERTS
+		char buf[512];
+		va_list args;
+		va_start(args, inFormat);
+		std::vsnprintf(buf, sizeof(buf), inFormat, args);
+		va_end(args);
+		std::fprintf(stderr, "[talos:%s] %s\n", ErrorCategoryString(inCategory), buf);
+#endif
+		return;
+	}
+	char buf[512];
+	va_list args;
+	va_start(args, inFormat);
+	std::vsnprintf(buf, sizeof(buf), inFormat, args);
+	va_end(args);
+	gCategoryCallback(inCategory, buf, gErrorUser);
+}
 
 } // namespace Talos

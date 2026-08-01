@@ -181,7 +181,11 @@ void PhysicsSystem::PrepareContactConstraint(ContactConstraint &c, const Contact
 	c.mNumPoints = m.mNumPoints;
 	c.mContactRadius = Min(b1->GetShape()->GetInnerRadius(), b2->GetShape()->GetInnerRadius());
 
-	Vec3 com1 = ToVec3(b1->GetPosition()), com2 = ToVec3(b2->GetPosition());
+		// §13.2 Regel N1: die Manifold-Punkte sind RELATIV zu m.mBaseOffset. Also
+	// muessen die Schwerpunkte in denselben Bezugsrahmen — sonst rechnet der
+	// Solver mit Hebelarmen in Kilometergroesse. Im float-Modus ist die Basis
+	// null und dieser Ausdruck bit-identisch zu ToVec3(b->GetPosition()).
+	Vec3 com1 = ToVec3(b1->GetPosition() - m.mBaseOffset), com2 = ToVec3(b2->GetPosition() - m.mBaseOffset);
 	const MotionProperties *mp1 = b1->GetMotionProperties();
 	const MotionProperties *mp2 = b2->GetMotionProperties();
 	float inv_m1 = mp1 ? mp1->mInvMass * c.mInvMassScale1 : 0.0f;
@@ -277,7 +281,19 @@ void PhysicsSystem::SolveContact(ContactConstraint &c, float h, bool inUseBias)
 
 	float inv_m1 = dyn1 ? mp1->mInvMass * c.mInvMassScale1 : 0.0f;
 	float inv_m2 = dyn2 ? mp2->mInvMass * c.mInvMassScale2 : 0.0f;
+	// §13.2 Regel N1: die Manifold-Punkte sind RELATIV zu m.mBaseOffset. Also
+	// muessen die Schwerpunkte in denselben Bezugsrahmen — sonst rechnet der
+	// Solver mit Hebelarmen in Kilometergroesse. Im float-Modus ist die Basis
+	// null und dieser Ausdruck bit-identisch zu ToVec3(b->GetPosition()).
+#ifdef TAL_DOUBLE_PRECISION
+	// §13.2 Regel N1: hier zaehlen NUR Differenzen ((com2+r2)-(com1+r1)). Also
+	// Body 1 als Bezugspunkt nehmen und die Differenz in DOUBLE bilden — sonst
+	// haette der Ausdruck bei 100 km Weltkoordinaten 8 mm Rauschen, mehr als
+	// der Kontakt-Slop selbst.
+	Vec3 com1 = Vec3::sZero(), com2 = ToVec3(b2->GetPosition() - b1->GetPosition());
+#else
 	Vec3 com1 = ToVec3(b1->GetPosition()), com2 = ToVec3(b2->GetPosition());
+#endif
 
 	// §2.4 hertz = min(30, 0.25/h). Kontakte gegen STATISCHE Bodies duerfen steifer
 	// sein (doppelte Frequenz) — sonst sackt ein hoher Stapel auf dem Boden durch.
@@ -556,7 +572,19 @@ void PhysicsSystem::SolveContactPosition(ContactConstraint &c, float inBaumgarte
 	Vec3 r1s[cMaxContactPoints], r2s[cMaxContactPoints];
 	float applied[cMaxContactPoints] = { 0, 0, 0, 0 };
 	Quat rot1 = b1->GetRotation(), rot2 = b2->GetRotation();
+	// §13.2 Regel N1: die Manifold-Punkte sind RELATIV zu m.mBaseOffset. Also
+	// muessen die Schwerpunkte in denselben Bezugsrahmen — sonst rechnet der
+	// Solver mit Hebelarmen in Kilometergroesse. Im float-Modus ist die Basis
+	// null und dieser Ausdruck bit-identisch zu ToVec3(b->GetPosition()).
+#ifdef TAL_DOUBLE_PRECISION
+	// §13.2 Regel N1: hier zaehlen NUR Differenzen ((com2+r2)-(com1+r1)). Also
+	// Body 1 als Bezugspunkt nehmen und die Differenz in DOUBLE bilden — sonst
+	// haette der Ausdruck bei 100 km Weltkoordinaten 8 mm Rauschen, mehr als
+	// der Kontakt-Slop selbst.
+	Vec3 com1 = Vec3::sZero(), com2 = ToVec3(b2->GetPosition() - b1->GetPosition());
+#else
 	Vec3 com1 = ToVec3(b1->GetPosition()), com2 = ToVec3(b2->GetPosition());
+#endif
 	for (uint i = 0; i < c.mNumPoints; ++i)
 	{
 		ContactConstraint::Point &cp = c.mPoints[i];

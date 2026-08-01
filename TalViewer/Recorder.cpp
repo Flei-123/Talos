@@ -282,8 +282,15 @@ void DebugRendererRecorder::DrawGeometry(const RMat44 &inModelMatrix, const AABo
 	if (b->mID == 0) b->mID = EmitGeometry(b->mVertices, b->mIndices);
 	WriteChunk(ERecordChunk::GeomInst);
 	Put(b->mID);
-	for (uint c = 0; c < 4; ++c)
-		for (uint r = 0; r < 4; ++r) Put((float)inModelMatrix.mCol[c][r]);
+	// Der Viewer zeichnet in float — im Double-Modus wird die Modellmatrix hier
+	// heruntergerechnet. Fuer die Darstellung reicht das; wer bei 1000 km
+	// Wackeln im BILD sieht, braucht Floating Origin (§13.2), nicht mehr Bits
+	// in der Aufzeichnung.
+	{
+		Mat44 m = ToMat44(inModelMatrix);
+		for (uint c = 0; c < 4; ++c)
+			for (uint r = 0; r < 4; ++r) Put((float)m.mCol[c][r]);
+	}
 	Put(inModelColor.GetUInt32());
 	PutVec(inWorldSpaceBounds.mMin); PutVec(inWorldSpaceBounds.mMax);
 	Put((uint8)inDrawMode);

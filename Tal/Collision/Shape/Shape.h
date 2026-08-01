@@ -68,6 +68,25 @@ public:
 	{
 		return GetLocalBounds().Scaled(inScale).Transformed(inCenterOfMassTransform);
 	}
+	// §13.2: Broadphase-AABBs bleiben float. Fuer eine KONSERVATIVE Huelle
+	// reicht das — man muss nur den Rundungsfehler dazuschlagen, den das
+	// Herunterrechnen der Position erzeugt (bei 100 km rund 8 mm). Ohne diesen
+	// Zuschlag waere die Huelle im Double-Modus gelegentlich ZU KLEIN, und ein
+	// Kontakt fiele schon in der Broadphase heraus.
+	AABox GetWorldSpaceBoundsSafe(const RMat44 &inCenterOfMassTransform, const Vec3 &inScale) const
+	{
+#ifdef TAL_DOUBLE_PRECISION
+		Vec3 t = ToVec3(inCenterOfMassTransform.GetTranslation());
+		Mat44 m = inCenterOfMassTransform.mRotation;
+		m.SetTranslation(t);
+		AABox box = GetWorldSpaceBounds(m, inScale);
+		float ulp = t.Abs3().ReduceMax() * 1.2e-7f + 1.0e-4f;
+		box.ExpandBy(Vec3::sReplicate(ulp));
+		return box;
+#else
+		return GetWorldSpaceBounds(inCenterOfMassTransform, inScale);
+#endif
+	}
 	virtual float  GetInnerRadius() const = 0;             // groesste Kugel im Shape
 	virtual MassProperties GetMassProperties() const = 0;
 	virtual float  GetVolume() const = 0;

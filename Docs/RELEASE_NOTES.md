@@ -50,6 +50,7 @@ warum sie existieren:
 | **A30** Jacobi-Modus über mehrere Manifolds desselben Paares | Sample `col_compound_stack` | Compound-Stapel fiel auseinander |
 | **A31** `mLocalPoint1` fehlte im Snapshot | Sample `col_stress_500` | Rollback nicht reproduzierbar ab ~200 Körpern |
 | **A19** Gelenke schlafender Körper | Benchmark-Szene | Datenrennen + 4× langsamer |
+| **A38** float32 verliert ab 100 km mehr als den Kontakt-Slop | Sample/Test `S25 Praezision` | Gleitstrecke 65 mm daneben |
 | **A34** Dihedral-Gradient mit falschem Vorzeichen | numerische Ableitung gegen die Formel | aufgehängtes Tuch flog auf 2,1·10⁷ m |
 | **A35** Gegenimpuls aus der Positionskorrektur | Sample `soft_push_rigid` | 2-kg-Kiste flog 8,7 m weit |
 | **A36** Wurzel-Nachziehen bewegte fixierte Vertices | Sample `soft_cloth_hang` | aufgehängter Vorhang rutschte die Wand hinunter |

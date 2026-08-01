@@ -199,12 +199,12 @@ bool PhysicsSystem::RestoreState(StreamIn &inStream)
 }
 
 // ---------------------------------------------------------------- Queries §11.4
-void PhysicsSystem::CastRay(const RayCast &inRay, const RayCastSettings &inSettings, CollisionCollector<RayCastResult> &ioCollector,
+void PhysicsSystem::CastRay(const RRayCast &inRay, const RayCastSettings &inSettings, CollisionCollector<RayCastResult> &ioCollector,
                             const BroadPhaseLayerFilter &inBPFilter, const ObjectLayerFilter &inLayerFilter, const BodyFilter &inBodyFilter) const
 {
 	EnsureBroadPhase();
 	std::vector<BodyID> hits;
-	mBroadPhase.CastRay(inRay.mOrigin, inRay.mDirection, hits, inBPFilter);
+	mBroadPhase.CastRay(ToVec3(inRay.mOrigin), inRay.mDirection, hits, inBPFilter);
 	std::sort(hits.begin(), hits.end());     // Regel Q2
 	for (BodyID id : hits)
 	{
@@ -213,13 +213,13 @@ void PhysicsSystem::CastRay(const RayCast &inRay, const RayCastSettings &inSetti
 		if (!inLayerFilter.ShouldCollide(b->GetObjectLayer())) continue;
 		if (!inBodyFilter.ShouldCollide(id) || !inBodyFilter.ShouldCollideLocked(*b)) continue;
 		RMat44 inv = b->GetWorldTransform().InversedRotationTranslation();
-		RayCast local(inv * inRay.mOrigin, inv.Multiply3x3(inRay.mDirection));
+		RayCast local(ToVec3(inv * inRay.mOrigin), inv.Multiply3x3(inRay.mDirection));
 		ioCollector.SetContext(id);
 		b->GetShape()->CastRay(local, inSettings, SubShapeIDCreator(), ioCollector);
 		if (ioCollector.ShouldEarlyOut()) return;
 	}
 }
-bool PhysicsSystem::CastRayClosest(const RayCast &inRay, RayCastResult &outResult) const
+bool PhysicsSystem::CastRayClosest(const RRayCast &inRay, RayCastResult &outResult) const
 {
 	ClosestHitCollisionCollector<RayCastResult> collector;
 	BroadPhaseLayerFilter bp; ObjectLayerFilter ol; BodyFilter bf;
@@ -229,12 +229,12 @@ bool PhysicsSystem::CastRayClosest(const RayCast &inRay, RayCastResult &outResul
 	outResult = collector.mHit;
 	return true;
 }
-void PhysicsSystem::CollidePoint(const Vec3 &inPoint, CollisionCollector<CollidePointResult> &ioCollector,
+void PhysicsSystem::CollidePoint(const RVec3 &inPoint, CollisionCollector<CollidePointResult> &ioCollector,
                                  const BroadPhaseLayerFilter &inBPFilter, const ObjectLayerFilter &inLayerFilter, const BodyFilter &inBodyFilter) const
 {
 	EnsureBroadPhase();
 	std::vector<BodyID> hits;
-	mBroadPhase.CollidePoint(inPoint, hits, inBPFilter);
+	mBroadPhase.CollidePoint(ToVec3(inPoint), hits, inBPFilter);
 	std::sort(hits.begin(), hits.end());
 	for (BodyID id : hits)
 	{
@@ -244,7 +244,7 @@ void PhysicsSystem::CollidePoint(const Vec3 &inPoint, CollisionCollector<Collide
 		if (!inBodyFilter.ShouldCollide(id)) continue;
 		RMat44 inv = b->GetWorldTransform().InversedRotationTranslation();
 		ioCollector.SetContext(id);
-		b->GetShape()->CollidePoint(inv * inPoint, SubShapeIDCreator(), ioCollector);
+		b->GetShape()->CollidePoint(ToVec3(inv * inPoint), SubShapeIDCreator(), ioCollector);
 		if (ioCollector.ShouldEarlyOut()) return;
 	}
 }
@@ -253,7 +253,7 @@ void PhysicsSystem::CollideShape(const Shape *inShape, const Vec3 &inScale, cons
                                  const BroadPhaseLayerFilter &inBPFilter, const ObjectLayerFilter &inLayerFilter, const BodyFilter &inBodyFilter) const
 {
 	EnsureBroadPhase();
-	AABox bounds = inShape->GetWorldSpaceBounds(inTransform, inScale);
+	AABox bounds = inShape->GetWorldSpaceBoundsSafe(inTransform, inScale);
 	bounds.ExpandBy(Vec3::sReplicate(inSettings.mMaxSeparationDistance));
 	std::vector<BodyID> hits;
 	mBroadPhase.CollideAABox(bounds, hits, inBPFilter);
@@ -275,7 +275,7 @@ void PhysicsSystem::CastShape(const Shape *inShape, const Vec3 &inScale, const R
                               const BroadPhaseLayerFilter &inBPFilter, const ObjectLayerFilter &inLayerFilter, const BodyFilter &inBodyFilter) const
 {
 	EnsureBroadPhase();
-	AABox bounds = inShape->GetWorldSpaceBounds(inTransform, inScale);
+	AABox bounds = inShape->GetWorldSpaceBoundsSafe(inTransform, inScale);
 	std::vector<BodyID> hits;
 	mBroadPhase.CastAABox(bounds, inDirection, hits, inBPFilter);
 	std::sort(hits.begin(), hits.end());
@@ -326,7 +326,7 @@ void PhysicsSystem::DoLinearCastCCD(float inDeltaTime)
 		// keine Rotationsinterpolation — bewusst, siehe §3.4 Tabelle).
 		Quat rot = mCCDPrevRotations[i];
 		RMat44 cast_from = RMat44::sRotationTranslation(rot, ToRVec3(start));
-		AABox bounds = b->GetShape()->GetWorldSpaceBounds(Mat44::sRotationTranslation(rot, start), b->GetScale());
+		AABox bounds = b->GetShape()->GetWorldSpaceBoundsSafe(RMat44::sRotationTranslation(rot, start), b->GetScale());
 
 		std::vector<BodyID> hits;
 		BroadPhaseLayerFilter bp_all;

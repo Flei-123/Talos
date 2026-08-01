@@ -66,8 +66,8 @@ void Shape::DrawDebug(DebugRenderer *inRenderer, const RMat44 &inCenterOfMassTra
 	if (mDebugBatch.GetPtr() == nullptr) return;
 
 	AABox local = GetLocalBounds();
-	AABox world = AABox::sFromTwoPoints(inCenterOfMassTransform * (local.mMin * inScale),
-	                                    inCenterOfMassTransform * (local.mMax * inScale));
+	AABox world = AABox::sFromTwoPoints(ToVec3(inCenterOfMassTransform * (local.mMin * inScale)),
+	                                    ToVec3(inCenterOfMassTransform * (local.mMax * inScale)));
 	inRenderer->DrawGeometry(inCenterOfMassTransform, world, 1.0f, inColor, mDebugBatch,
 	                         ECullMode::CullBackFace, ECastShadow::On,
 	                         inDrawWireframe ? EDrawMode::Wireframe : EDrawMode::Solid);

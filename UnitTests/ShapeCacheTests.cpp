@@ -69,7 +69,7 @@ TEST_CASE("S14 Cache", "Mesh: Cache laedt schneller als der BVH-Bake und liefert
 	for (int i = 0; i < 200; ++i)
 	{
 		Vec3 o(rng.NextFloat(1, 43), 5.0f, rng.NextFloat(1, 43));
-		RayCast ray(ToRVec3(o), Vec3(0, -20, 0));
+		RayCast ray(o, Vec3(0, -20, 0));
 		RayCastResult ha, hb;
 		bool oka = a->CastRay(ray, SubShapeIDCreator(), ha);
 		bool okb = b->CastRay(ray, SubShapeIDCreator(), hb);

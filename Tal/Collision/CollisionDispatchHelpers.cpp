@@ -13,8 +13,8 @@
 namespace Talos {
 
 // Gibt true zurueck, wenn inShape1 aufgeloest wurde (und damit alles erledigt ist).
-bool TalExpandCompound(const Shape *inShape1, const RMat44 &inTransform1, const Vec3 &inScale1, const SubShapeIDCreator &inCreator1,
-                       const Shape *inShape2, const RMat44 &inTransform2, const Vec3 &inScale2, const SubShapeIDCreator &inCreator2,
+bool TalExpandCompound(const Shape *inShape1, const Mat44 &inTransform1, const Vec3 &inScale1, const SubShapeIDCreator &inCreator1,
+                       const Shape *inShape2, const Mat44 &inTransform2, const Vec3 &inScale2, const SubShapeIDCreator &inCreator2,
                        float inMaxSeparation, std::vector<ContactManifold> &outManifolds, bool inSwapped)
 {
 	switch (inShape1->GetSubType())
@@ -27,7 +27,7 @@ bool TalExpandCompound(const Shape *inShape1, const RMat44 &inTransform1, const 
 		AABox other_local;
 		{
 			// Bounds des anderen Shapes im lokalen Raum dieses Compounds
-			RMat44 inv = inTransform1.InversedRotationTranslation();
+			Mat44 inv = inTransform1.InversedRotationTranslation();
 			AABox w = inShape2->GetWorldSpaceBounds(inTransform2, inScale2);
 			w.ExpandBy(Vec3::sReplicate(inMaxSeparation));
 			other_local = w.Transformed(inv);
@@ -40,9 +40,9 @@ bool TalExpandCompound(const Shape *inShape1, const RMat44 &inTransform1, const 
 			const CompoundShape::SubShape &ss = c->GetSubShape(i);
 			AABox sub_bounds = ss.mShape->GetLocalBounds().Transformed(Mat44::sRotationTranslation(ss.mRotation, ss.mPosition));
 			if (!sub_bounds.Overlaps(other_local)) continue;
-			RMat44 t = inTransform1;
+			Mat44 t = inTransform1;
 			Mat44 local = Mat44::sRotationTranslation(ss.mRotation, ss.mPosition * inScale1);
-			RMat44 sub_t = t * local;
+			Mat44 sub_t = t * local;
 			std::vector<ContactManifold> sub;
 			SubShapeIDCreator c1 = inCreator1.PushID(i, bits);
 			if (inSwapped)
@@ -62,7 +62,7 @@ bool TalExpandCompound(const Shape *inShape1, const RMat44 &inTransform1, const 
 	case EShapeSubType::RotatedTranslated:
 	{
 		const RotatedTranslatedShape *d = (const RotatedTranslatedShape *)inShape1;
-		RMat44 t = inTransform1 * Mat44::sRotationTranslation(d->GetRotation(), d->GetPosition() * inScale1);
+		Mat44 t = inTransform1 * Mat44::sRotationTranslation(d->GetRotation(), d->GetPosition() * inScale1);
 		std::vector<ContactManifold> sub;
 		if (inSwapped) CollisionDispatch::sCollideShapeVsShape(inShape2, inTransform2, inScale2, d->GetInnerShape(), t, inScale1, inCreator2, inCreator1, inMaxSeparation, sub);
 		else CollisionDispatch::sCollideShapeVsShape(d->GetInnerShape(), t, inScale1, inShape2, inTransform2, inScale2, inCreator1, inCreator2, inMaxSeparation, sub);
@@ -93,7 +93,7 @@ bool TalExpandCompound(const Shape *inShape1, const RMat44 &inTransform1, const 
 	{
 		if (inShape2->GetType() != EShapeType::Convex) return false;
 		// Dreiecke im ueberlappenden Bereich sammeln (BVH-Traversal) §3.2
-		RMat44 inv = inTransform1.InversedRotationTranslation();
+		Mat44 inv = inTransform1.InversedRotationTranslation();
 		AABox w = inShape2->GetWorldSpaceBounds(inTransform2, inScale2);
 		w.ExpandBy(Vec3::sReplicate(inMaxSeparation));
 		AABox local = w.Transformed(inv);
@@ -166,15 +166,15 @@ bool TalExpandCompound(const Shape *inShape1, const RMat44 &inTransform1, const 
 }
 
 // ---------------------------------------------------------------- Shape Cast
-void TalCastConvexVsShape(const Shape *inShape1, const RMat44 &inTransform1, const Vec3 &inScale1, const Vec3 &inDirection,
-                          const Shape *inShape2, const RMat44 &inTransform2, const Vec3 &inScale2,
+void TalCastConvexVsShape(const Shape *inShape1, const Mat44 &inTransform1, const Vec3 &inScale1, const Vec3 &inDirection,
+                          const Shape *inShape2, const Mat44 &inTransform2, const Vec3 &inScale2,
                           const SubShapeIDCreator &inCreator1, const SubShapeIDCreator &inCreator2,
                           const ShapeCastSettings &inSettings, CollisionCollector<ShapeCastResult> &ioCollector)
 {
 	if (inShape1 == nullptr || inShape2 == nullptr || inShape1->GetType() != EShapeType::Convex) return;
 	const ConvexShape *c1 = (const ConvexShape *)inShape1;
 
-	auto CastAgainstConvex = [&](const ConvexShape &inC2, const RMat44 &inT2, const Vec3 &inS2, const SubShapeID &inID2)
+	auto CastAgainstConvex = [&](const ConvexShape &inC2, const Mat44 &inT2, const Vec3 &inS2, const SubShapeID &inID2)
 	{
 		TransformedConvexSupport s1(*c1, inTransform1, inScale1, true);
 		TransformedConvexSupport s2(inC2, inT2, inS2, true);
@@ -206,7 +206,7 @@ void TalCastConvexVsShape(const Shape *inShape1, const RMat44 &inTransform1, con
 		for (uint i = 0; i < c->GetNumSubShapes(); ++i)
 		{
 			const CompoundShape::SubShape &ss = c->GetSubShape(i);
-			RMat44 t = inTransform2 * Mat44::sRotationTranslation(ss.mRotation, ss.mPosition * inScale2);
+			Mat44 t = inTransform2 * Mat44::sRotationTranslation(ss.mRotation, ss.mPosition * inScale2);
 			TalCastConvexVsShape(inShape1, inTransform1, inScale1, inDirection, ss.mShape.GetPtr(), t, inScale2,
 			                     inCreator1, inCreator2.PushID(i, bits), inSettings, ioCollector);
 		}
@@ -215,7 +215,7 @@ void TalCastConvexVsShape(const Shape *inShape1, const RMat44 &inTransform1, con
 	case EShapeSubType::RotatedTranslated:
 	{
 		const RotatedTranslatedShape *d = (const RotatedTranslatedShape *)inShape2;
-		RMat44 t = inTransform2 * Mat44::sRotationTranslation(d->GetRotation(), d->GetPosition() * inScale2);
+		Mat44 t = inTransform2 * Mat44::sRotationTranslation(d->GetRotation(), d->GetPosition() * inScale2);
 		TalCastConvexVsShape(inShape1, inTransform1, inScale1, inDirection, d->GetInnerShape(), t, inScale2, inCreator1, inCreator2, inSettings, ioCollector);
 		return;
 	}
@@ -234,7 +234,7 @@ void TalCastConvexVsShape(const Shape *inShape1, const RMat44 &inTransform1, con
 	case EShapeSubType::Mesh:
 	case EShapeSubType::HeightField:
 	{
-		RMat44 inv = inTransform2.InversedRotationTranslation();
+		Mat44 inv = inTransform2.InversedRotationTranslation();
 		AABox w = inShape1->GetWorldSpaceBounds(inTransform1, inScale1);
 		AABox swept = w;
 		swept.Encapsulate(AABox(w.mMin + inDirection, w.mMax + inDirection));

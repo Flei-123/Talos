@@ -22,7 +22,7 @@ void BuildQueryWorld(SampleContext &c)
 REGISTER_SAMPLE("Queries", "query_ray_closest", "CastRayClosest trifft die naechste Kugel", 1,
 	BuildQueryWorld,
 	[](SampleContext &c) -> std::string {
-		RayCast ray(Vec3(-5, 2, 0), Vec3(30, 0, 0));
+		RRayCast ray(ToRVec3(Vec3(-5, 2, 0)), Vec3(30, 0, 0));
 		RayCastResult hit;
 		if (!c.mSystem.CastRayClosest(ray, hit)) return "kein Treffer";
 		// Vorderkante der ersten Kugel bei x = 1,5 -> fraction = 6,5 / 30
@@ -32,7 +32,7 @@ REGISTER_SAMPLE("Queries", "query_ray_closest", "CastRayClosest trifft die naech
 REGISTER_SAMPLE("Queries", "query_ray_all_sorted", "AllHit + Sortierung nach Regel Q2 (§11.4)", 1,
 	BuildQueryWorld,
 	[](SampleContext &c) -> std::string {
-		RayCast ray(Vec3(-5, 2, 0), Vec3(30, 0, 0));
+		RRayCast ray(ToRVec3(Vec3(-5, 2, 0)), Vec3(30, 0, 0));
 		AllHitCollisionCollector<RayCastResult> collector;
 		c.mSystem.CastRay(ray, RayCastSettings(), collector, BroadPhaseLayerFilter(), ObjectLayerFilter(), BodyFilter());
 		if (collector.mHits.size() != 3) return "erwartet drei Treffer";
@@ -47,7 +47,7 @@ REGISTER_SAMPLE("Queries", "query_ray_all_sorted", "AllHit + Sortierung nach Reg
 REGISTER_SAMPLE("Queries", "query_ray_sorted_collector", "SortedCollisionCollector liefert den naechsten zuerst", 1,
 	BuildQueryWorld,
 	[](SampleContext &c) -> std::string {
-		RayCast ray(Vec3(-5, 2, 0), Vec3(30, 0, 0));
+		RRayCast ray(ToRVec3(Vec3(-5, 2, 0)), Vec3(30, 0, 0));
 		SortedCollisionCollector<RayCastResult> collector;
 		c.mSystem.CastRay(ray, RayCastSettings(), collector, BroadPhaseLayerFilter(), ObjectLayerFilter(), BodyFilter());
 		if (!collector.HadHit()) return "kein Treffer";
@@ -63,7 +63,7 @@ REGISTER_SAMPLE("Queries", "query_ray_sorted_collector", "SortedCollisionCollect
 REGISTER_SAMPLE("Queries", "query_ray_miss", "Strahl daneben: kein Treffer, kein Absturz", 1,
 	BuildQueryWorld,
 	[](SampleContext &c) -> std::string {
-		RayCast ray(Vec3(-5, 20, 0), Vec3(30, 0, 0));
+		RRayCast ray(ToRVec3(Vec3(-5, 20, 0)), Vec3(30, 0, 0));
 		RayCastResult hit;
 		return c.mSystem.CastRayClosest(ray, hit) ? "unerwarteter Treffer" : std::string();
 	})
@@ -76,7 +76,7 @@ REGISTER_SAMPLE("Queries", "query_ray_before_update", "Query VOR dem ersten Upda
 		// still null Treffer lieferte, weil die Baeume erst im Tick entstanden.
 	},
 	[](SampleContext &c) -> std::string {
-		RayCast ray(Vec3(0, 20, 0), Vec3(0, -30, 0));
+		RRayCast ray(ToRVec3(Vec3(0, 20, 0)), Vec3(0, -30, 0));
 		RayCastResult hit;
 		return c.mSystem.CastRayClosest(ray, hit) ? std::string() : "Query vor dem ersten Update fand nichts";
 	})
@@ -145,7 +145,7 @@ REGISTER_SAMPLE("Queries", "query_body_filter", "BodyFilter blendet einen Koerpe
 		};
 		SkipFirst filter;
 		filter.mSkip = c.mTracked[0];
-		RayCast ray(Vec3(-5, 2, 0), Vec3(30, 0, 0));
+		RRayCast ray(ToRVec3(Vec3(-5, 2, 0)), Vec3(30, 0, 0));
 		SortedCollisionCollector<RayCastResult> collector;
 		c.mSystem.CastRay(ray, RayCastSettings(), collector, BroadPhaseLayerFilter(), ObjectLayerFilter(), filter);
 		if (!collector.HadHit()) return "kein Treffer";
@@ -168,7 +168,7 @@ REGISTER_SAMPLE("Queries", "query_layer_filter", "ObjectLayerFilter trennt stati
 			bool ShouldCollide(ObjectLayer inLayer) const override { return inLayer == LAYER_STATIC; }
 		};
 		OnlyStatic filter;
-		RayCast ray(Vec3(0, 20, 0), Vec3(0, -30, 0));
+		RRayCast ray(ToRVec3(Vec3(0, 20, 0)), Vec3(0, -30, 0));
 		SortedCollisionCollector<RayCastResult> collector;
 		c.mSystem.CastRay(ray, RayCastSettings(), collector, BroadPhaseLayerFilter(), filter, BodyFilter());
 		if (!collector.HadHit()) return "kein statischer Treffer";
@@ -197,7 +197,7 @@ REGISTER_SAMPLE("Queries", "query_determinism", "Dieselbe Query nach demselben T
 			c.mTracked.push_back(c.AddSphere(0.3f, RVec3(rng.NextFloat(-2, 2), 1.0f + i * 0.7f, rng.NextFloat(-2, 2))));
 	},
 	[](SampleContext &c) -> std::string {
-		RayCast ray(Vec3(-8, 1.5f, 0), Vec3(16, 0, 0));
+		RRayCast ray(ToRVec3(Vec3(-8, 1.5f, 0)), Vec3(16, 0, 0));
 		AllHitCollisionCollector<RayCastResult> a;
 		AllHitCollisionCollector<RayCastResult> b;
 		c.mSystem.CastRay(ray, RayCastSettings(), a, BroadPhaseLayerFilter(), ObjectLayerFilter(), BodyFilter());

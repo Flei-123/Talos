@@ -835,6 +835,7 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 			Profiler::SetCounter(Profiler::Counter_LargestIsland, largest);
 		}
 
+		SanitizeActiveBodies();   // §13.1 letzte Verteidigungslinie
 		UpdateSleeping(step_dt);  // 8
 		UpdatePrevVelocities();   // Regel F1
 		DispatchDeferredEvents(); // 9
@@ -877,6 +878,65 @@ uint64 PhysicsSystem::GetStateHash() const
 		}
 	}
 	return h;
+}
+
+
+// ---------------------------------------------------------------- §13.1 Sanity
+void PhysicsSystem::SanitizeActiveBodies()
+{
+	// Ein einziger NaN reicht: er wandert ueber Kontakte und Gelenke in die
+	// Nachbarn, und zwei Ticks spaeter ist die Szene tot. Deshalb wird er hier
+	// eingefangen, wo er entsteht — beim Erzeuger, nicht beim Opfer.
+	const std::vector<BodyID> &active = mBodyManager.GetActiveBodies();
+	std::vector<BodyID> broken;
+	for (BodyID id : active)
+	{
+		Body *b = mBodyManager.TryGetBody(id);
+		if (b == nullptr) continue;
+		MotionProperties *mp = b->GetMotionProperties();
+		bool ok = ToVec3(b->mPosition).IsFiniteV() && b->mRotation.IsFiniteQ()
+		       && (mp == nullptr || (mp->mLinearVelocity.IsFiniteV() && mp->mAngularVelocity.IsFiniteV()));
+		if (ok) continue;
+		broken.push_back(id);
+	}
+	for (BodyID id : broken)
+	{
+		Body *b = mBodyManager.TryGetBody(id);
+		if (b == nullptr) continue;
+		ReportError(EErrorCategory::DebugWarning,
+		            "Body %u hatte NaN/Inf nach der Integration und wurde deaktiviert (§13.1)",
+		            (unsigned)id.GetIndex());
+		if (MotionProperties *mp = b->GetMotionProperties())
+		{
+			mp->mLinearVelocity = Vec3::sZero();
+			mp->mAngularVelocity = Vec3::sZero();
+			mp->mForce = Vec3::sZero();
+			mp->mTorque = Vec3::sZero();
+		}
+		if (!ToVec3(b->mPosition).IsFiniteV()) b->mPosition = RVec3(0, 0, 0);
+		if (!b->mRotation.IsFiniteQ()) b->mRotation = Quat::sIdentity();
+		b->CalculateWorldSpaceBounds();
+		DeactivateBody(id);
+		++mNumSanitizedBodies;
+	}
+}
+
+// ---------------------------------------------------------------- §13.2 Floating Origin
+void PhysicsSystem::ShiftWorld(const RVec3 &inOffset)
+{
+	if (inOffset == RVec3::sZero()) return;
+	for (Body *b : mBodyManager.GetBodiesUnsafe())
+	{
+		if (b == nullptr) continue;
+		b->mPosition -= inOffset;
+		b->CalculateWorldSpaceBounds();
+	}
+	// Die CCD-Historie ist der einzige weitere ABSOLUTE Zustand im System.
+	// Alles andere (Kontakt-Cache, Reibungsanker, Constraint-Anker) ist bereits
+	// body-lokal — genau deshalb ist Floating Origin hier so billig.
+	for (RVec3 &p : mCCDPrevPositions) p -= inOffset;
+	mBroadPhase.MarkStaticDirty();
+	OptimizeBroadPhase();
 }
 
 } // namespace Talos

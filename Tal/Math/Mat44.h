@@ -61,6 +61,15 @@ public:
 	Vec3 GetColumn3(uint i) const { return mCol[i].GetXYZ(); }
 	void SetColumn3(uint i, const Vec3 &v) { mCol[i] = Vec4(v, mCol[i].w); }
 	Vec3 GetTranslation() const { return mCol[3].GetXYZ(); }
+	// §13.2 Regel N1: derselbe Transform, aber relativ zu einem Basispunkt.
+	// Mit inBase == 0 ist das die Identitaet — deshalb darf der Aufrufer den
+	// Aufruf im float-Modus stehen lassen, ohne dass sich ein Bit aendert.
+	Mat44 ToMat44RelativeTo(const Vec3 &inBase) const
+	{
+		Mat44 m = *this;
+		m.SetTranslation(GetTranslation() - inBase);
+		return m;
+	}
 	void SetTranslation(const Vec3 &v) { mCol[3] = Vec4(v, 1.0f); }
 	Vec3 GetAxisX() const { return GetColumn3(0); }
 	Vec3 GetAxisY() const { return GetColumn3(1); }

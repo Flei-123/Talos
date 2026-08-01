@@ -152,7 +152,7 @@ public:
 		e.normal = C(m.mWorldSpaceNormal);
 		e.penetration = m.mPenetrationDepth;
 		e.num_points = m.mNumPoints;
-		if (m.mNumPoints > 0) e.position = C(m.mPoints[0].mPosition1);
+		if (m.mNumPoints > 0) e.position = C(m.mBaseOffset + m.mPoints[0].mPosition1);
 		mEvents.push_back(e);
 	}
 	std::vector<tal_contact_event> mEvents;
@@ -187,6 +187,7 @@ struct tal_world
 	std::unique_ptr<TempAllocatorImpl> mTemp;
 	std::vector<Ref<Constraint>> mConstraints;
 	std::vector<Ref<SoftBody>> mSoftBodies;
+	std::vector<CharacterVirtual *> mCharacters;   // fuer tal_world_shift
 	std::vector<uint8> mScratch;      // Puffer fuer SaveState-Groessenabfragen
 	bool mInStep = false;
 	bool mCollectContacts = false;
@@ -259,6 +260,24 @@ const char *tal_get_version_string(void)
 }
 
 void tal_set_error_handler(tal_error_fn in_fn, void *in_user) { gErrorFn = in_fn; gErrorUser = in_user; }
+
+// Der Kern meldet ueber SetErrorCallback (§13.9); hier wird das an den
+// C-Handler durchgereicht, damit eine C-Anwendung EINEN Kanal hat.
+static tal_error_category_fn gCategoryFn = nullptr;
+static void *gCategoryUser = nullptr;
+static void CoreErrorBridge(EErrorCategory inCategory, const char *inMessage, void *)
+{
+	std::snprintf(gLastError, sizeof(gLastError), "%s", inMessage);
+	if (gCategoryFn != nullptr) gCategoryFn((uint32_t)inCategory, inMessage, gCategoryUser);
+	else if (gErrorFn != nullptr) gErrorFn(inMessage, gErrorUser);
+}
+
+void tal_set_error_handler_ex(tal_error_category_fn in_fn, void *in_user)
+{
+	gCategoryFn = in_fn;
+	gCategoryUser = in_user;
+	SetErrorCallback(in_fn != nullptr ? CoreErrorBridge : nullptr, nullptr);
+}
 const char *tal_get_last_error(void) { return gLastError; }
 void tal_clear_last_error(void) { gLastError[0] = 0; }
 
@@ -392,6 +411,20 @@ int tal_world_restore_state(tal_world *in_world, const void *in_buffer, size_t i
 		if (!sb->RestoreState(in)) { Err("tal_world_restore_state: Soft-Body-Zustand nicht lesbar"); return 0; }
 	return 1;
 }
+
+void tal_world_shift(tal_world *in_world, tal_vec3 in_offset)
+{
+	if (!MutationAllowed(in_world, "tal_world_shift")) return;
+	RVec3 off = ToRVec3(V(in_offset));
+	in_world->mSystem.ShiftWorld(off);
+	// Charaktere und Soft Bodies haengen nicht am BodyManager — sie muessen
+	// ausdruecklich mitwandern, sonst steht der Spieler ploetzlich 50 km weit weg.
+	for (const Ref<SoftBody> &sb : in_world->mSoftBodies) sb->SetPosition(sb->GetPosition() - off);
+	for (CharacterVirtual *c : in_world->mCharacters) c->SetPosition(c->GetPosition() - off);
+}
+
+uint32_t tal_world_get_num_sanitized_bodies(const tal_world *w)
+{ return w ? w->mSystem.GetNumSanitizedBodies() : 0; }
 
 uint32_t tal_world_get_num_contact_events(const tal_world *w)
 { return w ? (uint32_t)w->mContacts.mEvents.size() : 0; }
@@ -985,13 +1018,14 @@ int tal_query_raycast_closest(const tal_world *in_world, tal_vec3 in_origin, tal
 	if (in_world == nullptr || out_hit == nullptr) { Err("tal_query_raycast_closest: NULL"); return 0; }
 	std::memset(out_hit, 0, sizeof(*out_hit));
 	out_hit->body = TAL_INVALID_BODY_ID;
-	RayCast ray(V(in_origin), V(in_direction));
+	RRayCast ray(ToRVec3(V(in_origin)), V(in_direction));
 	RayCastResult res;
 	if (!in_world->mSystem.CastRayClosest(ray, res)) return 0;
 	out_hit->body = res.mBodyID.GetIndexAndSequenceNumber();
 	out_hit->fraction = res.mFraction;
-	Vec3 pos = ray.GetPointOnRay(res.mFraction);
-	out_hit->position = C(pos);
+	RVec3 rpos = ray.GetPointOnRay(res.mFraction);
+	Vec3 pos = ToVec3(rpos);
+	out_hit->position = C(rpos);
 	const Body *b = const_cast<tal_world *>(in_world)->mSystem.TryGetBody(res.mBodyID);
 	if (b != nullptr)
 	{
@@ -1007,7 +1041,7 @@ uint32_t tal_query_raycast_all(const tal_world *in_world, tal_vec3 in_origin, ta
                                tal_ray_hit_fn in_fn, void *in_user)
 {
 	if (in_world == nullptr) { Err("tal_query_raycast_all: NULL"); return 0; }
-	RayCast ray(V(in_origin), V(in_direction));
+	RRayCast ray(ToRVec3(V(in_origin)), V(in_direction));
 	RayCastSettings settings;
 	AllHitCollisionCollector<RayCastResult> collector;
 	BroadPhaseLayerFilter bp; ObjectLayerFilter ol; BodyFilter bf;
@@ -1034,7 +1068,7 @@ uint32_t tal_query_collide_point(const tal_world *in_world, tal_vec3 in_point, t
 	if (in_world == nullptr) { Err("tal_query_collide_point: NULL"); return 0; }
 	AllHitCollisionCollector<CollidePointResult> collector;
 	BroadPhaseLayerFilter bp; ObjectLayerFilter ol; BodyFilter bf;
-	in_world->mSystem.CollidePoint(V(in_point), collector, bp, ol, bf);
+	in_world->mSystem.CollidePoint(ToRVec3(V(in_point)), collector, bp, ol, bf);
 	std::sort(collector.mHits.begin(), collector.mHits.end());
 	for (const CollidePointResult &r : collector.mHits)
 		if (in_fn) in_fn(r.mBodyID.GetIndexAndSequenceNumber(), in_user);
@@ -1136,10 +1170,19 @@ tal_character *tal_character_create(tal_world *in_world, const tal_character_set
 	s.mStickToFloor = in_settings->stick_to_floor != 0;
 	s.mFollowPlatformRotation = in_settings->follow_platform_rotation != 0;
 	CharacterVirtual *c = new CharacterVirtual(s, ToRVec3(V(in_position)), &in_world->mSystem);
+	in_world->mCharacters.push_back(c);
 	return reinterpret_cast<tal_character *>(c);
 }
 
-void tal_character_destroy(tal_character *c) { delete Ch(c); }
+void tal_character_destroy(tal_world *in_world, tal_character *c)
+{
+	if (c == nullptr) return;
+	CharacterVirtual *cv = Ch(c);
+	if (in_world != nullptr)
+		for (size_t i = 0; i < in_world->mCharacters.size(); ++i)
+			if (in_world->mCharacters[i] == cv) { in_world->mCharacters.erase(in_world->mCharacters.begin() + i); break; }
+	delete cv;
+}
 
 void tal_character_set_desired_velocity(tal_character *c, tal_vec3 v, int jump, float jump_speed)
 {

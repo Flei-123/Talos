@@ -156,6 +156,23 @@ else
 	note "C-API Sample: FEHLER"
 fi
 
+# ---------------------------------------------------------------- 3f. Double-Precision (S25)
+# §13.2/Z9: derselbe Code mit TAL_DOUBLE_PRECISION. Getestet wird nicht nur,
+# dass er UEBERSETZT, sondern dass er dieselbe Testsuite besteht — inklusive
+# der Praezisionstests, die im Double-Modus SCHAERFERE Grenzen erwarten.
+build _double release g++ "-DTAL_DOUBLE_PRECISION" || true
+tests _double "Double-Precision (TAL_DOUBLE_PRECISION)"
+
+step "SAMPLES im Double-Modus"
+if ./build_double/talsamples --all > /tmp/talos_ci_samples_double.log 2>&1; then
+	tail -2 /tmp/talos_ci_samples_double.log
+	note "SAMPLES (double): alle gruen"
+else
+	grep "FEHLER" /tmp/talos_ci_samples_double.log | head -10
+	FAIL=1
+	note "SAMPLES (double): FEHLER"
+fi
+
 # ---------------------------------------------------------------- 4. skalarer Pfad
 build _scalar scalar g++ || true
 tests _scalar "skalarer Mathe-Pfad (TAL_MATH_FORCE_SCALAR)"

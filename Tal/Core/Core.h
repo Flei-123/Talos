@@ -94,6 +94,30 @@ enum class EError : uint32
 
 const char *ErrorString(EError inError);
 
+// ---------------------------------------------------------------- Error-Callback §13.9
+// Drei Kategorien, weil die Anwendung sie unterschiedlich behandeln WILL:
+// ein ungueltiger Parameter ist ein Programmierfehler (im CHECKED-Build ein
+// Abbruch wert), eine Performance-Warnung dagegen nur ein Hinweis. Ein
+// gemeinsamer "Log-Kanal" zwingt jeden Anwender, den Text zu parsen.
+enum class EErrorCategory : uint8
+{
+	InvalidParameter,      // Aufrufer hat Unsinn uebergeben -> Aufruf wirkungslos
+	DebugWarning,          // etwas ist verdaechtig, die Simulation laeuft weiter
+	PerformanceWarning,    // teuer, aber korrekt
+};
+
+const char *ErrorCategoryString(EErrorCategory inCategory);
+
+using ErrorCallback = void (*)(EErrorCategory inCategory, const char *inMessage, void *inUser);
+void SetErrorCallback(ErrorCallback inCallback, void *inUser);
+ErrorCallback GetErrorCallback();
+// printf-artig. Ohne gesetzten Callback passiert NICHTS (keine stderr-Flut in
+// einem Spiel), ausser im CHECKED-Build — dort landet es auf stderr.
+void ReportError(EErrorCategory inCategory, const char *inFormat, ...);
+// Zaehler je Kategorie, damit Tests und CI messen koennen statt zu raten.
+uint32 GetErrorCount(EErrorCategory inCategory);
+void   ResetErrorCounts();
+
 template <typename T>
 class Result
 {

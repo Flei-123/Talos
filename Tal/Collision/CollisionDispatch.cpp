@@ -65,17 +65,20 @@ static bool CollidePlaneVsConvex(const PlaneShape &inPlane, const Mat44 &inPlane
 }
 
 // ---------------------------------------------------------------- Dispatch
-void CollisionDispatch::sCollideShapeVsShape(const Shape *inShape1, const RMat44 &inTransform1, const Vec3 &inScale1,
-                                             const Shape *inShape2, const RMat44 &inTransform2, const Vec3 &inScale2,
-                                             const SubShapeIDCreator &inCreator1, const SubShapeIDCreator &inCreator2,
-                                             float inMaxSeparation, std::vector<ContactManifold> &outManifolds)
+// Der eigentliche Dispatch — rechnet AUSSCHLIESSLICH in float, relativ zur
+// Basis (§13.2 Regel N1). Der oeffentliche Einstiegspunkt darunter reicht die
+// Weltkoordinaten herein und traegt die Basis in die Manifolds ein.
+static void CollideRelative(const Shape *inShape1, const Mat44 &inTransform1, const Vec3 &inScale1,
+                            const Shape *inShape2, const Mat44 &inTransform2, const Vec3 &inScale2,
+                            const SubShapeIDCreator &inCreator1, const SubShapeIDCreator &inCreator2,
+                            float inMaxSeparation, std::vector<ContactManifold> &outManifolds)
 {
 	if (inShape1 == nullptr || inShape2 == nullptr) return;
 	if (inShape1->GetType() == EShapeType::Empty || inShape2->GetType() == EShapeType::Empty) return;
 
 	// Zusammengesetzte/dekorierte Shapes rekursiv aufloesen
-	extern bool TalExpandCompound(const Shape *, const RMat44 &, const Vec3 &, const SubShapeIDCreator &,
-	                              const Shape *, const RMat44 &, const Vec3 &, const SubShapeIDCreator &,
+	extern bool TalExpandCompound(const Shape *, const Mat44 &, const Vec3 &, const SubShapeIDCreator &,
+	                              const Shape *, const Mat44 &, const Vec3 &, const SubShapeIDCreator &,
 	                              float, std::vector<ContactManifold> &, bool);
 	if (TalExpandCompound(inShape1, inTransform1, inScale1, inCreator1, inShape2, inTransform2, inScale2, inCreator2,
 	                      inMaxSeparation, outManifolds, false)) return;
@@ -119,6 +122,21 @@ void CollisionDispatch::sCollideShapeVsShape(const Shape *inShape1, const RMat44
 	}
 }
 
+void CollisionDispatch::sCollideShapeVsShape(const Shape *inShape1, const RMat44 &inTransform1, const Vec3 &inScale1,
+                                             const Shape *inShape2, const RMat44 &inTransform2, const Vec3 &inScale2,
+                                             const SubShapeIDCreator &inCreator1, const SubShapeIDCreator &inCreator2,
+                                             float inMaxSeparation, std::vector<ContactManifold> &outManifolds)
+{
+	// Basis = Ursprung von Shape 1. Im float-Modus ist sie null, der Aufruf
+	// unten also bit-identisch zu vorher (x - 0 == x).
+	RVec3 base = NarrowphaseBase(inTransform1);
+	size_t first = outManifolds.size();
+	CollideRelative(inShape1, inTransform1.ToMat44RelativeTo(ToVec3(base)), inScale1,
+	                inShape2, inTransform2.ToMat44RelativeTo(ToVec3(base)), inScale2,
+	                inCreator1, inCreator2, inMaxSeparation, outManifolds);
+	for (size_t i = first; i < outManifolds.size(); ++i) outManifolds[i].mBaseOffset = base;
+}
+
 void CollisionDispatch::sCollideShapeVsShapeQuery(const Shape *inShape1, const RMat44 &inTransform1, const Vec3 &inScale1,
                                                   const Shape *inShape2, const RMat44 &inTransform2, const Vec3 &inScale2,
                                                   const SubShapeIDCreator &inCreator1, const SubShapeIDCreator &inCreator2,
@@ -127,6 +145,20 @@ void CollisionDispatch::sCollideShapeVsShapeQuery(const Shape *inShape1, const R
 	std::vector<ContactManifold> manifolds;
 	sCollideShapeVsShape(inShape1, inTransform1, inScale1, inShape2, inTransform2, inScale2,
 	                     inCreator1, inCreator2, inSettings.mMaxSeparationDistance, manifolds);
+	// Query-Ergebnisse sind Vec3 in ABSOLUTEN Weltkoordinaten. Im Double-Modus
+	// wird die Basis hier wieder aufaddiert; das kostet Genauigkeit (bei 100 km
+	// etwa 8 mm) und ist der bewusste Unterschied zum Kontaktpfad, der relativ
+	// bleibt. Eine Query ist eine Abfrage, kein Solver-Eingang.
+	for (ContactManifold &m : manifolds)
+	{
+		if (m.mBaseOffset == RVec3::sZero()) continue;
+		Vec3 b = ToVec3(m.mBaseOffset);
+		for (uint i = 0; i < m.mNumPoints; ++i)
+		{
+			m.mPoints[i].mPosition1 += b;
+			m.mPoints[i].mPosition2 += b;
+		}
+	}
 	for (const ContactManifold &m : manifolds)
 		for (uint i = 0; i < m.mNumPoints; ++i)
 		{
@@ -150,12 +182,51 @@ void CollisionDispatch::sCastShapeVsShape(const Shape *inShape1, const RMat44 &i
 {
 	// Konservativer, aber korrekter Weg: konvexer Sweep per GJK-CastShape.
 	// Nicht-konvexe Ziele werden ueber die Dispatch-Expansion aufgeloest.
-	extern void TalCastConvexVsShape(const Shape *, const RMat44 &, const Vec3 &, const Vec3 &,
-	                                 const Shape *, const RMat44 &, const Vec3 &,
+	extern void TalCastConvexVsShape(const Shape *, const Mat44 &, const Vec3 &, const Vec3 &,
+	                                 const Shape *, const Mat44 &, const Vec3 &,
 	                                 const SubShapeIDCreator &, const SubShapeIDCreator &,
 	                                 const ShapeCastSettings &, CollisionCollector<ShapeCastResult> &);
-	TalCastConvexVsShape(inShape1, inTransform1, inScale1, inDirection, inShape2, inTransform2, inScale2,
-	                     inCreator1, inCreator2, inSettings, ioCollector);
+
+	// §13.2 Regel N1 auch hier: der Sweep laeuft relativ zur Basis, die Treffer
+	// werden beim Durchreichen zurueckverschoben. Der weiterleitende Collector
+	// ist noetig, weil Treffer WAEHREND des Sweeps gemeldet werden — hinterher
+	// zu korrigieren ginge nicht, ohne dem Collector seine Early-Out-Logik zu
+	// nehmen.
+	class RebasingCollector final : public CollisionCollector<ShapeCastResult>
+	{
+	public:
+		RebasingCollector(CollisionCollector<ShapeCastResult> &inTarget, const Vec3 &inBase)
+			: mTarget(inTarget), mBase(inBase) {}
+		void AddHit(const ShapeCastResult &inResult) override
+		{
+			ShapeCastResult r = inResult;
+			r.mContactPointOn1 += mBase;
+			r.mContactPointOn2 += mBase;
+			mTarget.SetContext(this->GetContext());
+			mTarget.AddHit(r);
+			this->UpdateEarlyOutFraction(mTarget.GetEarlyOutFraction());
+			if (mTarget.ShouldEarlyOut()) this->ForceEarlyOut();
+		}
+	private:
+		CollisionCollector<ShapeCastResult> &mTarget;
+		Vec3 mBase;
+	};
+
+	RVec3 base = NarrowphaseBase(inTransform1);
+	Vec3 fbase = ToVec3(base);
+	if (fbase == Vec3::sZero())
+	{
+		TalCastConvexVsShape(inShape1, inTransform1.ToMat44RelativeTo(fbase), inScale1, inDirection,
+		                     inShape2, inTransform2.ToMat44RelativeTo(fbase), inScale2,
+		                     inCreator1, inCreator2, inSettings, ioCollector);
+		return;
+	}
+	RebasingCollector rebase(ioCollector, fbase);
+	rebase.SetContext(ioCollector.GetContext());
+	rebase.UpdateEarlyOutFraction(ioCollector.GetEarlyOutFraction());
+	TalCastConvexVsShape(inShape1, inTransform1.ToMat44RelativeTo(fbase), inScale1, inDirection,
+	                     inShape2, inTransform2.ToMat44RelativeTo(fbase), inScale2,
+	                     inCreator1, inCreator2, inSettings, rebase);
 }
 
 } // namespace Talos

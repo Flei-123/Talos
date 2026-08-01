@@ -22,6 +22,12 @@ struct ContactManifold
 	ManifoldPoint mPoints[cMaxContactPoints];
 	uint          mNumPoints = 0;
 	SubShapeID    mSubShapeID1, mSubShapeID2;
+	// §13.2 Regel N1: mPosition1/2 sind RELATIV zu diesem Basispunkt, nicht
+	// absolut. Im float-Modus ist er immer null (dann ist "relativ" gleich
+	// "absolut" und es aendert sich kein Bit); im Double-Modus ist er der
+	// Ursprung von Shape 1. Nur so bleibt die Narrowphase in float rechenbar,
+	// waehrend die Welt Kilometer weit vom Ursprung entfernt liegt.
+	RVec3         mBaseOffset = RVec3::sZero();
 
 	void Clear() { mNumPoints = 0; }
 	bool IsEmpty() const { return mNumPoints == 0; }

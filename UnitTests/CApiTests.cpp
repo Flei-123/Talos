@@ -428,7 +428,7 @@ TEST_CASE("S24 C-API", "Character faellt auf den Boden und steht")
 	CHECK(tal_character_get_ground_state(c) == TAL_GROUND_ON_GROUND);
 	CHECK_NEAR(p.y, 0.9, 0.1);          // Kapselmitte ueber dem Boden
 	CHECK_MSG(p.x > 0.5f, "Character ist nicht gelaufen");
-	tal_character_destroy(c);
+	tal_character_destroy(w, c);
 	tal_world_destroy(w);
 }
 
@@ -482,5 +482,36 @@ TEST_CASE("S24 C-API", "Debug-Draw reicht Geometrie an C-Callbacks durch")
 		[](tal_vec3, tal_vec3, tal_vec3, uint32_t, void *) { ++counter.tris; },
 		nullptr);
 	CHECK(counter.lines + counter.tris > 0);
+	tal_world_destroy(w);
+}
+
+// ================================================================ §18 S25 über die C-API
+TEST_CASE("S24 C-API", "Floating Origin und Sanity-Zaehler ueber die C-API")
+{
+	tal_world *w = MakeWorld();
+	REQUIRE(w != nullptr);
+	AddBox(w, v3(50.0f, 0.5f, 50.0f), v3(1000.0f, -0.5f, 0.0f), TAL_MOTION_STATIC, 0);
+	tal_body_id box = AddBox(w, v3(0.5f, 0.5f, 0.5f), v3(1000.0f, 2.0f, 0.0f), TAL_MOTION_DYNAMIC, 1);
+	tal_shape *shape = tal_shape_capsule(0.6f, 0.3f);
+	tal_character_settings cs;
+	tal_character_settings_init(&cs, shape);
+	cs.object_layer = 1;
+	tal_character *ch = tal_character_create(w, &cs, v3(1000.0f, 2.0f, 0.0f));
+	tal_shape_release(shape);
+	tal_softbody *cloth = tal_softbody_create_cloth(w, 4, 4, 0.2f, v3(1000.0f, 3.0f, 0.0f), 0, 0.3f);
+
+	for (int i = 0; i < 30; ++i) tal_world_step(w, 1.0f / 60.0f, 1);
+	CHECK(tal_body_get_position(w, box).x > 900.0f);
+
+	// Welt um 1000 m zurueckholen — alles wandert mit, auch Character und Tuch.
+	tal_world_shift(w, v3(1000.0f, 0.0f, 0.0f));
+	CHECK_NEAR(tal_body_get_position(w, box).x, 0.0, 1.0e-3);
+	CHECK_NEAR(tal_character_get_position(ch).x, 0.0, 1.0e-3);
+	CHECK_NEAR(tal_softbody_get_center_of_mass(cloth).x, 0.0, 1.0e-3);
+	for (int i = 0; i < 30; ++i) tal_world_step(w, 1.0f / 60.0f, 1);
+	CHECK(Abs(tal_body_get_position(w, box).x) < 1.0f);
+
+	CHECK(tal_world_get_num_sanitized_bodies(w) == 0);
+	tal_character_destroy(w, ch);
 	tal_world_destroy(w);
 }

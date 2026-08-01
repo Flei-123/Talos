@@ -128,7 +128,19 @@ int tal_init(uint32_t in_header_version);
 uint32_t tal_get_version(void);
 const char *tal_get_version_string(void);
 
+/* §13.9 Kategorien: die Anwendung entscheidet, was sie mit welcher Meldung
+ * tut. Ein gemeinsamer Log-Kanal zwaenge sie, den Text zu parsen. */
+typedef enum tal_error_category {
+	TAL_ERROR_INVALID_PARAMETER = 0,   /* Aufrufer hat Unsinn uebergeben */
+	TAL_ERROR_DEBUG_WARNING = 1,       /* verdaechtig, Simulation laeuft weiter */
+	TAL_ERROR_PERFORMANCE_WARNING = 2  /* teuer, aber korrekt */
+} tal_error_category;
+
 typedef void (*tal_error_fn)(const char *in_message, void *in_user);
+/* Wie tal_set_error_handler, aber mit Kategorie — auch fuer Meldungen aus dem
+ * Kern (§13.1 Sanity-Check, §13.9 Validierung). */
+typedef void (*tal_error_category_fn)(uint32_t in_category, const char *in_message, void *in_user);
+void tal_set_error_handler_ex(tal_error_category_fn in_fn, void *in_user);
 /* Ohne gesetzten Handler schreibt die API nach stderr. */
 void tal_set_error_handler(tal_error_fn in_fn, void *in_user);
 /* Letzte Fehlermeldung (thread-lokal), leer wenn kein Fehler. */
@@ -186,6 +198,13 @@ typedef struct tal_contact_event {
 	float       penetration;
 	uint32_t    num_points;
 } tal_contact_event;
+
+/* §13.2 Floating Origin: die ganze Welt um in_offset verschieben. Alles
+ * Relative (Geschwindigkeiten, Impulse, Kontakt-Cache) bleibt unberuehrt.
+ * Charaktere und Soft Bodies dieser Welt wandern mit. */
+void tal_world_shift(tal_world *in_world, tal_vec3 in_offset);
+/* §13.1: Koerper, die wegen NaN/Inf deaktiviert werden mussten (seit Start). */
+uint32_t tal_world_get_num_sanitized_bodies(const tal_world *in_world);
 
 uint32_t tal_world_get_num_contact_events(const tal_world *in_world);
 const tal_contact_event *tal_world_get_contact_events(const tal_world *in_world);
@@ -390,7 +409,9 @@ typedef struct tal_character_settings {
 void tal_character_settings_init(tal_character_settings *out_settings, tal_shape *in_shape);
 tal_character *tal_character_create(tal_world *in_world, const tal_character_settings *in_settings,
                                     tal_vec3 in_position);
-void tal_character_destroy(tal_character *in_character);
+/* Symmetrisch zu tal_constraint_destroy: die Welt fuehrt eine Liste ihrer
+ * Charaktere (fuer tal_world_shift), deshalb muss sie beim Zerstoeren dabei sein. */
+void tal_character_destroy(tal_world *in_world, tal_character *in_character);
 /* Eingabe: horizontale Wunschgeschwindigkeit + Sprung. Danach update(). */
 void tal_character_set_desired_velocity(tal_character *in_character, tal_vec3 in_horizontal_velocity,
                                         int in_jump, float in_jump_speed);

@@ -192,6 +192,20 @@ public:
 	void SetMaterialPairTable(const MaterialPairTable *inTable) { mMaterialPairs = inTable; }
 	uint32 GetTick() const { return mTick; }
 
+	// §13.2 Floating Origin: die ganze Welt um inOffset verschieben. Damit
+	// bleibt eine 1000-km-Welt in der Naehe des Ursprungs rechenbar, OHNE
+	// double zu brauchen. Verschoben werden Koerper, ihre Schlaf-Referenzen,
+	// die CCD-Historie und die Broadphase — Constraint-Anker sind body-lokal
+	// und brauchen nichts. Relative Groessen (Geschwindigkeiten, Impulse,
+	// Kontakt-Cache) bleiben unberuehrt: das ist der Punkt der Uebung.
+	void ShiftWorld(const RVec3 &inOffset);
+
+	// §13.1 letzte Verteidigungslinie: ein Koerper mit NaN/Inf vergiftet ueber
+	// Islands in ein bis zwei Ticks die ganze Szene. Nach der Integration wird
+	// jeder aktive Koerper geprueft; wer nicht endlich ist, wird deaktiviert
+	// und gemeldet, statt den Rest anzustecken. Zaehler fuer Tests/CI.
+	uint GetNumSanitizedBodies() const { return mNumSanitizedBodies; }
+
 	// --- Determinismus §5.4/§5.5
 	uint64 GetStateHash() const;
 	void   SaveState(StreamOut &inStream) const;
@@ -217,10 +231,10 @@ public:
 	void DrawAll(DebugRenderer *inRenderer) const;
 
 	// --- Queries §11.4 (in PhysicsQueries.cpp)
-	void CastRay(const RayCast &inRay, const RayCastSettings &inSettings, CollisionCollector<RayCastResult> &ioCollector,
+	void CastRay(const RRayCast &inRay, const RayCastSettings &inSettings, CollisionCollector<RayCastResult> &ioCollector,
 	             const BroadPhaseLayerFilter &inBPFilter, const ObjectLayerFilter &inLayerFilter, const BodyFilter &inBodyFilter) const;
-	bool CastRayClosest(const RayCast &inRay, RayCastResult &outResult) const;
-	void CollidePoint(const Vec3 &inPoint, CollisionCollector<CollidePointResult> &ioCollector,
+	bool CastRayClosest(const RRayCast &inRay, RayCastResult &outResult) const;
+	void CollidePoint(const RVec3 &inPoint, CollisionCollector<CollidePointResult> &ioCollector,
 	                  const BroadPhaseLayerFilter &inBPFilter, const ObjectLayerFilter &inLayerFilter, const BodyFilter &inBodyFilter) const;
 	void CollideShape(const Shape *inShape, const Vec3 &inScale, const RMat44 &inTransform, const CollideShapeSettings &inSettings,
 	                  CollisionCollector<CollideShapeResult> &ioCollector,
@@ -262,6 +276,8 @@ private:
 	std::vector<Quat>   mCCDPrevRotations;
 	uint mNumCCDCasts = 0, mNumCCDHits = 0;
 	uint mNumWarmStartMisses = 0, mNumWarmStartMatches = 0, mNumWarmStartRecovered = 0;
+	uint mNumSanitizedBodies = 0;
+	void SanitizeActiveBodies();
 	float mWorstWarmStartDistance = 0.0f;
 	// Lazy-Rebuild der Broadphase fuer Queries vor dem ersten Update
 	mutable bool mBroadPhaseValid = false;

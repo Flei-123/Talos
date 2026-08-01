@@ -102,7 +102,7 @@ TEST_CASE("S11 Queries", "Regel Q2: Ergebnisse deterministisch sortiert und repr
 		AllHitCollisionCollector<RayCastResult> c;
 		BroadPhaseLayerFilter bp; ObjectLayerFilter ol; BodyFilter bf;
 		RayCastSettings rs;
-		w.mSystem.CastRay(RayCast(RVec3(-5, 0, 0), Vec3(100, 0, 0)), rs, c, bp, ol, bf);
+		w.mSystem.CastRay(RRayCast(RVec3(-5, 0, 0), Vec3(100, 0, 0)), rs, c, bp, ol, bf);
 		return c.mHits;
 	};
 	std::vector<RayCastResult> r1 = RunRay(), r2 = RunRay();
@@ -118,7 +118,7 @@ TEST_CASE("S11 Queries", "Regel Q2: Ergebnisse deterministisch sortiert und repr
 		SortedCollisionCollector<RayCastResult> c;
 		BroadPhaseLayerFilter bp; ObjectLayerFilter ol; BodyFilter bf;
 		RayCastSettings rs;
-		w.mSystem.CastRay(RayCast(RVec3(-5, 0, 0), Vec3(100, 0, 0)), rs, c, bp, ol, bf);
+		w.mSystem.CastRay(RRayCast(RVec3(-5, 0, 0), Vec3(100, 0, 0)), rs, c, bp, ol, bf);
 		bool sorted = true;
 		for (size_t i = 1; i < c.mHits.size(); ++i) if (c.mHits[i] < c.mHits[i - 1]) sorted = false;
 		CHECK_MSG(sorted, "SortedCollisionCollector muss jederzeit sortiert sein (Regel Q2)");
@@ -190,7 +190,7 @@ TEST_CASE("S11 Queries", "Filter-Kette: BodyFilter und ObjectLayerFilter greifen
 	BodyID a = w.AddBox(Vec3(0.5f, 0.5f, 0.5f), RVec3(0, 0, 0));
 	BroadPhaseLayerFilter bp; ObjectLayerFilter ol;
 	RayCastSettings rs;
-	RayCast ray(RVec3(0, 5, 0), Vec3(0, -10, 0));
+	RRayCast ray(RVec3(0, 5, 0), Vec3(0, -10, 0));
 	{
 		BodyFilter bf;
 		AllHitCollisionCollector<RayCastResult> c;

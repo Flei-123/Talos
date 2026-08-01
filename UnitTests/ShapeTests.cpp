@@ -144,7 +144,7 @@ TEST_CASE("S10 Compound", "SubShapeID: Kontakt bis zum Dreieck rueckverfolgbar")
 	uint hits = 0;
 	for (const Probe &p : probes)
 	{
-		RayCast ray(RVec3(p.mXZ.x, 5.0f, p.mXZ.z), Vec3(0, -10.0f, 0));
+		RayCast ray(Vec3(p.mXZ.x, 5.0f, p.mXZ.z), Vec3(0, -10.0f, 0));
 		ClosestHitCollisionCollector<RayCastResult> collector;
 		RayCastSettings rs;
 		outer->CastRay(ray, rs, SubShapeIDCreator(), collector);
