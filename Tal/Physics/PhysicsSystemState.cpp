@@ -11,7 +11,7 @@ namespace Talos {
 // ---------------------------------------------------------------- SaveState §5.5
 void PhysicsSystem::SaveState(StreamOut &inStream) const
 {
-	uint32 magic = 0x544c5302u;   // "TLS" + Version 2 (v2: Reibungsanker im Kontakt-Cache)
+	uint32 magic = 0x54414c03u;   // "TAL" + Version 3 (v3: mLocalPoint1 im Kontakt-Cache, A31)
 	inStream.Write(magic);
 	inStream.Write(mTick);
 
@@ -58,6 +58,14 @@ void PhysicsSystem::SaveState(StreamOut &inStream) const
 			inStream.Write(c.mFrictionAnchor1[i]);
 			inStream.Write(c.mFrictionAnchor2[i]);
 			inStream.Write(c.mHasFrictionAnchor[i]);
+			// A31: die LOKALE LAGE jedes Punktes am Vortick. Sie ist die Grundlage
+			// der geometrischen Rueckfall-Zuordnung (§3.3): findet eine Feature-ID
+			// keinen Partner, wird der naechstgelegene Punkt des Vorticks genommen.
+			// Ohne sie schlug diese Zuordnung nach jedem Restore fehl, der
+			// Warm-Start-Impuls ging verloren und Rollback war ab ~200 Koerpern
+			// nicht mehr bit-identisch — mit steigender Koerperzahl wird es
+			// immer wahrscheinlicher, dass mindestens ein Kontakt sie braucht.
+			inStream.Write(c.mLocalPoint1[i]);
 		}
 		inStream.Write(c.mRollingImpulse); inStream.Write(c.mSpinImpulse);
 		uint8 sliding = c.mSliding ? 1 : 0;
@@ -85,7 +93,7 @@ void PhysicsSystem::SaveState(StreamOut &inStream) const
 bool PhysicsSystem::RestoreState(StreamIn &inStream)
 {
 	uint32 magic = inStream.Read<uint32>();
-	if (magic != 0x544c5302u) { ReportError(EError::CorruptData, "Snapshot-Magic passt nicht"); return false; }
+	if (magic != 0x54414c03u) { ReportError(EError::CorruptData, "Snapshot-Magic passt nicht"); return false; }
 	mTick = inStream.Read<uint32>();
 
 	uint32 num = inStream.Read<uint32>();
@@ -168,6 +176,7 @@ bool PhysicsSystem::RestoreState(StreamIn &inStream)
 			inStream.Read(c.mFrictionAnchor1[j]);
 			inStream.Read(c.mFrictionAnchor2[j]);
 			c.mHasFrictionAnchor[j] = inStream.Read<uint8>();
+			inStream.Read(c.mLocalPoint1[j]);        // A31
 		}
 		c.mRollingImpulse = inStream.Read<float>();
 		c.mSpinImpulse = inStream.Read<float>();

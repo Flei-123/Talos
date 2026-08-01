@@ -676,6 +676,13 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 				PrepareContactConstraint(c, m, step_dt);
 			}
 
+			// §5.4 Divergenz-Log: Herkunft und Warm-Start-Impuls jedes Kontakts.
+			// Genau das braucht man, um eine Rollback-Abweichung einzukreisen —
+			// die Koerpergeschwindigkeiten sind da noch identisch.
+			TAL_DET_LOG("contact", key.mBody1.GetIndex() * 1000u + key.mBody2.GetIndex(),
+			            (float)c.mNumPoints, c.mPoints[0].mNormalImpulse, c.mPoints[1].mNormalImpulse,
+			            c.mNormal.x, c.mNormal.y, c.mNormal.z);
+
 			c.mCacheIndex = (uint32)mContactCache.size();
 			mContactCache.push_back(cache);
 			mContactConstraints.push_back(c);
@@ -690,6 +697,27 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 			CachedContact probe; probe.mKey = prev.mKey;
 			auto it = std::lower_bound(mContactCache.begin(), mContactCache.end(), probe);
 			if (it == mContactCache.end() || !(it->mKey == prev.mKey)) mEvents.push_back({ 2, prev.mKey, 0 });
+		}
+		// A30: Koerperpaare mit MEHR ALS EINEM Manifold (typisch Compound gegen
+		// Compound) duerfen nicht im Jacobi-Modus geloest werden. Gemessen: ein
+		// Stapel aus fuenf solchen Koerpern fiel auseinander (Endhoehen
+		// 0.151/0.452/0.151/0.451/0.752), waehrend dieselbe Geometrie als eine
+		// einzige Box sauber bis 1,347 m stapelte. Sequentiell (Gauss-Seidel)
+		// geloest steht auch der Compound-Stapel: 0.150/0.449/0.749/1.049/1.349.
+		// Die Constraints stehen bereits nach Manifold-Schluessel sortiert, und der
+		// Schluessel vergleicht zuerst die beiden BodyIDs — Kontakte desselben
+		// Paares liegen also zusammenhaengend. Ein linearer Durchlauf genuegt
+		// (eine std::map kostete hier messbare 4-6 % pro Tick).
+		for (size_t i = 0; i < mContactConstraints.size(); )
+		{
+			size_t j = i + 1;
+			const ContactConstraint &first = mContactConstraints[i];
+			while (j < mContactConstraints.size()
+			       && mContactConstraints[j].mBody1 == first.mBody1
+			       && mContactConstraints[j].mBody2 == first.mBody2) ++j;
+			const bool single = (j - i) == 1;
+			for (size_t k = i; k < j; ++k) mContactConstraints[k].mUseJacobi = single;
+			i = j;
 		}
 		if (mContactConstraints.size() > mSettings.mMaxContactConstraints) mUpdateErrors |= EPhysicsUpdateError_ContactConstraintsFull;
 

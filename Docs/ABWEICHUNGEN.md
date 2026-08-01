@@ -412,25 +412,28 @@ dedupliziert per Hash, Transforms, Farben, Text") aber ohne Format. Festgelegt i
 
 ---
 
-## A30 — Stapel aus Compound-Körpern fällt auseinander **[E, offen]**
+## A30 — Stapel aus Compound-Körpern fiel auseinander **[I, behoben]**
 
 | | |
 |---|---|
 | **Gefunden durch** | S17-Sample `col_compound_stack`. |
-| **Messung** | Fünf identische Körper, jeweils zwei flache Boxen nebeneinander, gestapelt im Abstand 0,32 m, 300 Ticks. **Als einzelne Box**: 0,149 / 0,448 / 0,748 / 1,047 / 1,347 — perfekt. **Als Compound (mit 0,2 m Lücke zwischen den Sub-Shapes)**: 0,151 / 0,452 / 0,151 / 0,451 / 0,752 — der Stapel fällt auseinander und die Körper tauschen die Plätze. **Als Compound (bündige Sub-Shapes)**: ebenfalls kaputt, zusätzlich zwei seitliche Manifolds mit Tiefe 0 pro Paar. |
-| **Beobachtung** | Ein Körperpaar aus zwei Compounds erzeugt **vier** Manifolds (jedes Sub-Shape gegen jedes), auch wenn geometrisch nur zwei Berührungen existieren. Jeder Manifold führt einen eigenen Warm-Start-Cache. |
-| **Nicht die Ursache** | Bündigkeit der Sub-Shapes (mit Lücke bleibt der Fehler), Sleeping. |
-| **Stand** | Sample hält den Ist-Zustand fest (nichts fällt durch den Boden) und verweist hierher. **Erster Punkt für die nächste Runde.** |
+| **Messung vorher** | Fünf identische Körper (zwei flache Boxen nebeneinander), gestapelt, 300 Ticks. **Als einzelne Box**: 0,149 / 0,448 / 0,748 / 1,047 / 1,347 — perfekt. **Als Compound**: 0,151 / 0,452 / 0,151 / 0,451 / 0,752 — der Stapel fällt auseinander, die Körper tauschen die Plätze. |
+| **Eingrenzung** | Ein A/B-Lauf über die Solver-Schalter zeigte es sofort: mit `mJacobiManifold = false` steht derselbe Stapel bei 0,150 / 0,449 / 0,749 / 1,049 / 1,349. Nicht die Ursache: Bündigkeit der Sub-Shapes, Sleeping, Substep-Zahl, Positions-Iterationen. |
+| **Ursache** | Der Jacobi-Modus löst die Punkte **eines** Manifolds gegen **denselben** eingefrorenen Geschwindigkeitszustand. Das überschätzt den Gesamtimpuls (jeder Punkt rechnet, als müsse er den Körper allein stoppen) — innerhalb eines Manifolds ist das eingepreist und stabiler als Gauss-Seidel. Ein Paar aus zwei Compounds hat aber **mehrere Manifolds** (einen je Sub-Shape-Paar), und die Überschätzung summiert sich über sie. Der Kontakt wird dadurch effektiv zu weich. |
+| **Behoben** | Neues Feld `ContactConstraint::mUseJacobi`. Beim Constraint-Aufbau wird gezählt, wie viele Manifolds ein Körperpaar hat; bei mehr als einem wird dieses Paar **sequentiell** (Gauss-Seidel) gelöst. Die Constraints stehen bereits nach Manifold-Schlüssel sortiert (der Schlüssel vergleicht zuerst die BodyIDs), deshalb genügt ein linearer Durchlauf. |
+| **Preis** | Erste Fassung mit `std::map`: **+4–6 %** pro Tick. Mit dem linearen Durchlauf: **−1,0 % / −1,1 % / −0,9 % / +0,2 %** über die vier Benchmark-Szenen — im Rauschen. Die State-Hashes der Benchmark-Szenen bleiben unverändert: dort hat jedes Paar ohnehin nur einen Manifold. |
+| **Regressionstest** | „S17 Kollision / Compound-Stapel steht wie ein Box-Stapel (A30)" prüft beide Varianten (Box und Compound) im selben Test. |
 
 ---
 
-## A31 — Rollback reproduziert ab ~200 Körpern nicht mehr **[E, offen]**
+## A31 — Rollback reproduzierte ab ~200 Körpern nicht mehr **[I, behoben]**
 
 | | |
 |---|---|
-| **Gefunden durch** | S17-Sample `col_stress_500` (500 Körper): `SaveState` → weiterlaufen → `RestoreState` → weiterlaufen ergibt einen **anderen** State-Hash. |
-| **Messreihe** (240 Ticks, Snapshot bei Tick 120) | nur Boxen: 50 ✅, 100 ✅, **200 ❌**, 300 ❌, 500 ❌ — gemischte Shapes: 50 ✅, 100 ✅, 200 ✅, **300 ❌**, 500 ❌ |
-| **Ausgeschlossen** | Sleeping (mit und ohne denselben Ausfall), Shape-Typ, Broadphase-Baumzustand (ein erzwungenes `OptimizeBroadPhase()` nach dem Restore ändert nichts). |
-| **Nächster Verdacht** | Reihenfolgeabhängiger Zustand, der nicht im Snapshot steht — Kandidaten: Reihenfolge der aktiven Bodies (entsteht historisch aus Aktivierungen), Kontakt-Cache-Sortierung, Island-Zuordnung. |
-| **Tragweite** | Z2 (Rollback) gilt damit nur bis ~100 Körper. Für Rollback-Netcode ist das die harte Grenze — steht so in den Release-Notes. |
-| **Stand** | Der Rollback-Test wird für `col_stress_500` **sichtbar** übersprungen (`REGISTER_SAMPLE_NO_ROLLBACK` mit Begründung „A31 offen"), nicht still. |
+| **Gefunden durch** | S17-Sample `col_stress_500`: `SaveState` → weiterlaufen → `RestoreState` → weiterlaufen ergab einen **anderen** State-Hash. |
+| **Messreihe vorher** (240 Ticks, Snapshot bei Tick 120) | nur Boxen: 50 ✅, 100 ✅, **200 ❌**, 300 ❌, 500 ❌ — gemischte Shapes: 200 ✅, **300 ❌**, 500 ❌ |
+| **Wie eingegrenzt** | Mit dem Divergenz-Log (§5.4). Es zeigte: im ersten Tick nach dem Restore sind **alle `integrate_vel`-Werte bit-identisch**, aber `integrate_pos` weicht ab — der Unterschied entsteht also **im Solver**, nicht in der Integration. Ein zusätzliches `contact`-Log (Punktzahl, Warm-Start-Impulse, Normale) zeigte dann: gleiche Anzahl Kontakte (237), gleiche Normalen — aber einzelne **Warm-Start-Impulse waren 0**, wo der ununterbrochene Lauf 1,87 hatte. |
+| **Ursache** | Der Kontakt-Cache speicherte Feature-IDs, Impulse und Reibungsanker — aber **nicht `mLocalPoint1`**, die lokale Lage jedes Punktes am Vortick. Genau die ist die Grundlage der geometrischen Rückfall-Zuordnung aus §3.3 (A7-Fix): Findet eine Feature-ID keinen Partner, wird der nächstgelegene Punkt des Vorticks genommen. Nach jedem Restore schlug diese Zuordnung fehl, der Warm-Start-Impuls ging verloren. **Das erklärt die Größenabhängigkeit**: je mehr Kontakte, desto wahrscheinlicher braucht mindestens einer die Rückfall-Zuordnung. |
+| **Behoben** | `mLocalPoint1` wird mitgeschrieben und gelesen; Snapshot-Magic auf `"TAL"` + Version 3 angehoben (alte Snapshots werden sauber abgelehnt statt falsch gelesen). |
+| **Verifikation** | Messreihe nach dem Fix: **alle Konfigurationen bis 500 Körper ✅**, beide Shape-Mischungen. Regressionstest „S17 Kollision / Rollback bleibt bit-identisch bei 300 Koerpern (A31)". |
+| **Lehre** | Der Snapshot muss **jeden** Zustand enthalten, den der nächste Tick liest — auch den, der nur in einem Ausnahmepfad gebraucht wird. Der A7-Fix hat 2026 einen neuen Zustand eingeführt und der Snapshot ist nicht mitgewachsen. |

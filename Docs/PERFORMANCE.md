@@ -83,5 +83,6 @@ sein**) sowie einen Chrome-Trace-Export.
   (§17.1) — bewusst nicht gebaut (A4).
 - **Turm ohne Sleeping**: 20 Blöcke stehen ab 8 Substeps über 60 s. Ab 30 Blöcken
   kippt er nach 660–960 Ticks (A7, offen).
-- **Compound-Stapel**: fünf Compounds fallen auseinander, dieselbe Geometrie als
-  einzelne Box stapelt sauber (A30, offen).
+- **Compound gegen Compound**: Paare mit mehreren Manifolds werden sequentiell
+  statt im Jacobi-Modus gelöst (A30). Kosten im Rauschen, Nutzen: der Stapel
+  steht.

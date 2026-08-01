@@ -196,3 +196,74 @@ TEST_CASE("S15 Fuzz", "12 Zufallsszenen: endlich, normalisiert, geclampt, determ
 		CHECK_MSG(h1 == h2, "Z1: derselbe Seed liefert zwei verschiedene State-Hashes");
 	}
 }
+
+// ---------------------------------------------------------------------------
+// A30: Ein Koerperpaar mit MEHREREN Manifolds (Compound gegen Compound) darf
+// nicht im Jacobi-Modus geloest werden — die Ueberschaetzung summiert sich ueber
+// die Manifolds und der Stapel faellt auseinander.
+TEST_CASE("S17 Kollision", "Compound-Stapel steht wie ein Box-Stapel (A30)")
+{
+	for (int variant = 0; variant < 2; ++variant)
+	{
+		World w(64);
+		w.AddGround();
+		std::vector<BodyID> ids;
+		for (int i = 0; i < 5; ++i)
+		{
+			Ref<Shape> shape;
+			if (variant == 0)
+				shape = new BoxShape(Vec3(0.7f, 0.15f, 0.5f));
+			else
+			{
+				std::vector<CompoundShape::SubShape> subs(2);
+				subs[0].mShape = new BoxShape(Vec3(0.3f, 0.15f, 0.5f));
+				subs[0].mPosition = Vec3(-0.4f, 0, 0);
+				subs[1].mShape = new BoxShape(Vec3(0.3f, 0.15f, 0.5f));
+				subs[1].mPosition = Vec3(0.4f, 0, 0);
+				Result<Ref<StaticCompoundShape>> r = StaticCompoundShape::sCreate(subs);
+				REQUIRE(r.IsValid());
+				shape = Ref<Shape>(r.Get().GetPtr());
+			}
+			BodyCreationSettings s(shape.GetPtr(), RVec3(0, 0.15f + i * 0.32f, 0), Quat::sIdentity(),
+			                       EMotionType::Dynamic, LAYER_MOVING);
+			s.mFriction = 0.6f;
+			ids.push_back(w.mSystem.CreateAndAddBody(s));
+		}
+		w.Step(300);
+		// Vor dem Fix: Compound-Variante endete auf 0.151/0.452/0.151/0.451/0.752
+		float top = (float)w.mSystem.TryGetBody(ids[4])->GetPosition().y;
+		CHECK_MSG(top > 1.25f, variant == 0 ? "Box-Stapel eingestuerzt" : "Compound-Stapel eingestuerzt (A30)");
+		for (uint i = 1; i < ids.size(); ++i)
+		{
+			float lower = (float)w.mSystem.TryGetBody(ids[i - 1])->GetPosition().y;
+			float upper = (float)w.mSystem.TryGetBody(ids[i])->GetPosition().y;
+			CHECK(upper - lower > 0.25f);
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// A31: Der Kontakt-Cache muss die LOKALE LAGE jedes Punktes mitspeichern, sonst
+// scheitert nach dem Restore die geometrische Rueckfall-Zuordnung (§3.3), der
+// Warm-Start-Impuls geht verloren und Rollback ist nicht mehr bit-identisch.
+// Der Fehler trat erst ab ~200 Koerpern auf — mit weniger Kontakten braucht
+// kein Punkt die Rueckfall-Zuordnung.
+TEST_CASE("S17 Kollision", "Rollback bleibt bit-identisch bei 300 Koerpern (A31)")
+{
+	World w(512);
+	w.AddGround();
+	CounterRNG rng(99);
+	for (int i = 0; i < 300; ++i)
+		w.AddBox(Vec3(0.22f, 0.22f, 0.22f), RVec3(rng.NextFloat(-4, 4), 1.0f + (i / 25) * 0.6f, rng.NextFloat(-4, 4)));
+
+	w.Step(120);
+	StreamOutBuffer snap;
+	w.mSystem.SaveState(snap);
+	w.Step(120);
+	uint64 expected = w.mSystem.GetStateHash();
+
+	StreamInBuffer in(snap.mData);
+	REQUIRE(w.mSystem.RestoreState(in));
+	w.Step(120);
+	CHECK_MSG(w.mSystem.GetStateHash() == expected, "Rollback-Hash weicht ab (A31)");
+}

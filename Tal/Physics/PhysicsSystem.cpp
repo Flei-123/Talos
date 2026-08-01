@@ -322,7 +322,7 @@ void PhysicsSystem::SolveContact(ContactConstraint &c, float h, bool inUseBias)
 		// stoppen) — dadurch wird der Kontakt effektiv weicher/instabiler.
 		// Die Rotationen aendern sich waehrend des Geschwindigkeits-Solves NICHT,
 		// deshalb sind r1/r2 in beiden Varianten identisch.
-		const bool jacobi = mSettings.mJacobiManifold;
+		const bool jacobi = mSettings.mJacobiManifold && c.mUseJacobi;
 		Vec3 v1_0 = mp1 ? mp1->mLinearVelocity : Vec3::sZero();
 		Vec3 w1_0 = mp1 ? mp1->mAngularVelocity : Vec3::sZero();
 		Vec3 v2_0 = mp2 ? mp2->mLinearVelocity : Vec3::sZero();

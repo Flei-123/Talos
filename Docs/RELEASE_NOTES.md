@@ -22,8 +22,8 @@ Stand: 31.07.2026. Präfix `tal_`/`TAL_`, Namespace `Talos`.
 
 ## Zahlen
 
-- **104 Unit-Tests**, 0 Fehler — in release, debug, checked, skalar, TSan, ASan
-- **105 Samples**, 0 Fehler — jedes mit Determinismus- und Rollback-Prüfung
+- **106 Unit-Tests**, 0 Fehler — in release, debug, checked, skalar, TSan, ASan
+- **107 Samples**, 0 Fehler — jedes mit Determinismus- und Rollback-Prüfung
 - **200 Fuzz-Seeds** à 240 Ticks, 0 Invariantenverletzungen
 - Simulation **bit-identisch** über 1–16 Threads und zwischen SSE- und Skalarpfad
 
@@ -40,6 +40,8 @@ warum sie existieren:
 | **A28** Kontakt an inaktiver Mesh-Kante | Sample `shape_mesh_static` | Kugel rollte nach senkrechtem Aufprall mit 1,4 m/s davon |
 | **A29** `ContactSettings` wurden verworfen | Sample `col_conveyor` | Förderbänder, Reibungs-Override, Massenskalierung wirkungslos |
 | **A25** Debug-Draw ohne persistente Batches | Viewer-Aufzeichnung | 379 KiB pro Frame |
+| **A30** Jacobi-Modus über mehrere Manifolds desselben Paares | Sample `col_compound_stack` | Compound-Stapel fiel auseinander |
+| **A31** `mLocalPoint1` fehlte im Snapshot | Sample `col_stress_500` | Rollback nicht reproduzierbar ab ~200 Körpern |
 | **A19** Gelenke schlafender Körper | Benchmark-Szene | Datenrennen + 4× langsamer |
 | **A20** Diagnosezähler ohne Atomic | ThreadSanitizer | Datenrennen |
 
@@ -47,8 +49,6 @@ warum sie existieren:
 
 | Nr. | Befund | Stand |
 |---|---|---|
-| **A30** | Stapel aus fünf Compounds fällt auseinander, dieselbe Geometrie als Box hält | gemessen, Ursache offen |
-| **A31** | Rollback (`SaveState`/`RestoreState`) reproduziert ab ~200 Körpern nicht mehr | gemessen: unabhängig von Sleeping und Shape-Typ, Broadphase-Neubau hilft nicht |
 | **A24** | gcc und clang liefern verschiedene State-Hashes | Vektorisierung und Mathe-Kern ausgeschlossen; MSan/Valgrind fehlen auf dem Server |
 | **A7** | Turm ohne Sleeping kippt ab 30 Blöcken nach 660–960 Ticks | verzögert, nicht gelöst |
 | **A12** | „≥5× Speedup auf 8 Kernen" | auf dem 4-Kern-Server nicht prüfbar |
@@ -69,5 +69,4 @@ Vollständig mit Messwerten in `Docs/ABWEICHUNGEN.md`.
 
 - **Kein Netzwerk-Lockstep zwischen verschieden übersetzten Clients**, solange
   A24 offen ist. Innerhalb derselben Binärdatei ist die Simulation deterministisch.
-- **Kein Rollback-Netcode über ~200 Körper**, solange A31 offen ist.
 - Keine Fahrzeuge, keine Charaktere, keine Soft Bodies.

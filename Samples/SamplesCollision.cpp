@@ -435,17 +435,20 @@ REGISTER_SAMPLE("Collision", "col_compound_stack", "Compound-Koerper stapeln sic
 		// steht. Gemessen 0,45 -> er ist heruntergefallen. Also pruefen wir, was
 		// das Sample zeigen soll: die Compounds liegen uebereinander, nicht
 		// ineinander (Abstand der Nachbarn >= Shape-Hoehe minus Slop).
-		// GEMESSENE GRENZE (A30, offen): Ein Stapel aus fuenf COMPOUNDS faellt
-		// auseinander, dieselbe Geometrie als einzelne Box stapelt sauber bis
-		// 1,347 m. Bis der Befund geklaert ist, prueft dieses Sample nur, was
-		// unstrittig gelten muss: kein Koerper faellt durch den Boden und keiner
-		// steckt in einem anderen.
-		for (BodyID id : c.mTracked)
-			if (c.PositionOf(id).y < 0.05) return "ein Compound ist durch den Boden gefallen";
+		// Seit A30 stapeln Compounds so sauber wie einzelne Boxen:
+		// 0.150 / 0.449 / 0.749 / 1.049 / 1.349.
+		std::string e = Greater("oberster Compound", (double)c.PositionOf(c.mTracked[4]).y, 1.25);
+		if (!e.empty()) return e;
+		for (uint i = 1; i < c.mTracked.size(); ++i)
+		{
+			double lower = (double)c.PositionOf(c.mTracked[i - 1]).y;
+			double upper = (double)c.PositionOf(c.mTracked[i]).y;
+			if (upper - lower < 0.25) return "Compounds sind ineinander gesackt";
+		}
 		return std::string();
 	})
 
-REGISTER_SAMPLE_NO_ROLLBACK("Collision", "col_stress_500", "Stresstest: 500 Koerper in einem Kasten", 240,
+REGISTER_SAMPLE("Collision", "col_stress_500", "Stresstest: 500 Koerper in einem Kasten", 240,
 	[](SampleContext &c) {
 		c.AddGround();
 		// Waende, damit nichts wegrollt
@@ -473,10 +476,4 @@ REGISTER_SAMPLE_NO_ROLLBACK("Collision", "col_stress_500", "Stresstest: 500 Koer
 			if (p.y < -0.5f || Abs((float)p.x) > 12.0f || Abs((float)p.z) > 12.0f) ++escaped;
 		}
 		return escaped > 0 ? "Koerper sind aus dem Kasten entkommen" : std::string();
-	},
-	// A31 (offen, gemessen): ab ~200 Koerpern liefert SaveState -> RestoreState
-	// -> weiterlaufen einen anderen State-Hash. Unabhaengig von Sleeping und
-	// Shape-Typen; ein erzwungener Broadphase-Neubau nach dem Restore aendert
-	// nichts. Bis das geklaert ist, wird der Rollback hier uebersprungen —
-	// sichtbar in der Ausgabe, nicht still.
-	"A31 offen")
+	})

@@ -117,6 +117,11 @@ struct ContactConstraint
 	float  mInvMassScale1 = 1.0f, mInvMassScale2 = 1.0f;
 	float  mInvInertiaScale1 = 1.0f, mInvInertiaScale2 = 1.0f;
 	bool   mSettingsFromListener = false;   // A29: Listener hat die Werte gesetzt
+	// A30: Jacobi loest die Punkte EINES Manifolds gegen denselben Zustand. Hat
+	// ein Koerperpaar mehrere Manifolds (Compound gegen Compound: ein Manifold je
+	// Sub-Shape-Paar), gilt diese Naeherung nicht mehr — die Ueberschaetzung
+	// summiert sich ueber die Manifolds und der Kontakt wird zu weich.
+	bool   mUseJacobi = true;
 	bool   mSliding = false;
 	bool   mIsSensor = false;
 	uint32 mNumPoints = 0;

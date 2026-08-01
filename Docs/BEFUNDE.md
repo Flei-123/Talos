@@ -324,3 +324,42 @@ bei bündigen Sub-Shapes zwei davon mit seitlicher Normale und Tiefe 0. Siehe A3
 
 Unabhängig von Sleeping; ein erzwungener Broadphase-Neuaufbau nach dem Restore
 ändert nichts. Siehe A31.
+
+## 11.4 Nachtrag: beide offenen Befunde geklärt
+
+**A30 — Compound-Stapel.** Der A/B-Lauf über die Solver-Schalter war die ganze
+Diagnose: mit `mJacobiManifold = false` stand derselbe Stapel sofort.
+
+```
+Standard                : 0.151  0.452  0.151  0.451  0.752   <- fällt auseinander
+Jacobi-Manifold AUS     : 0.150  0.449  0.749  1.049  1.349   <- steht
+8 Substeps              : 0.153  0.150  0.450  0.750  1.050   <- hilft nicht
+PositionIterations 8    : 0.148  0.453  0.149  0.151  0.451   <- hilft nicht
+```
+
+Jacobi ist eine Näherung **innerhalb eines Manifolds**. Ein Compound-Paar hat
+mehrere Manifolds; die Überschätzung summiert sich über sie. Seit dem Fix wird
+ein Paar mit mehr als einem Manifold sequentiell gelöst — Box und Compound
+stapeln jetzt identisch (0.149/0.448/0.748/1.047/1.347 gegen
+0.150/0.449/0.749/1.049/1.349).
+
+**A31 — Rollback.** Hier hat das Divergenz-Log (§5.4) die Arbeit gemacht. Erster
+Tick nach dem Restore:
+
+```
+t=80 integrate_vel 1 ... identisch in beiden Läufen (alle 197 Zeilen)
+t=80 contact 33083 40800000 00000000 3fef30c2 ...   <- durchgehender Lauf
+t=80 contact 33083 40800000 00000000 00000000 ...   <- nach Restore: Impuls 0
+t=80 integrate_pos 16 40748f73 ...                  <- erst hier weichen Positionen ab
+```
+
+Geschwindigkeiten vor dem Solve identisch, Positionen danach verschieden, gleiche
+Kontaktzahl und gleiche Normalen, aber **fehlende Warm-Start-Impulse** — das
+zeigte direkt auf den Kontakt-Cache. Fehlend war `mLocalPoint1`, die Grundlage
+der geometrischen Rückfall-Zuordnung aus dem A7-Fix. Genau deshalb war der
+Fehler größenabhängig: Erst mit vielen Kontakten braucht überhaupt einer davon
+die Rückfall-Zuordnung.
+
+> Zwei Befunde, zwei Werkzeuge: der Schalter-Sweep für den Solver, das
+> Divergenz-Log für die Serialisierung. Beide Werkzeuge stammen aus S15 — sie
+> haben sich in S17 zum zweiten Mal bezahlt gemacht.
