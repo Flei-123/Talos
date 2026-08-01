@@ -43,6 +43,11 @@ struct CharacterSettings
 	float mCharacterPadding = 0.02f;       // Abstand, den der Controller hält
 	float mPenetrationRecoverySpeed = 1.0f;// Anteil der Durchdringung pro Tick
 	uint  mMaxSlideIterations = 5;         // Multi-Plane-Solve
+	// §8.1 „Moving-Platform-Mitnahme über relativen Frame": Der Charakter wird
+	// mit der VOLLEN Bewegung des Bodenkörpers mitgeführt — auch mit seiner
+	// Drehung. Ohne das driftet er auf einem Karussell langsam nach aussen und
+	// seine Blickrichtung bleibt stehen, waehrend sich alles um ihn dreht.
+	bool  mFollowPlatformRotation = true;
 	float mMass = 70.0f;                   // für Push-Objects
 	float mMaxPushForce = 200.0f;          // Newton, die der Charakter aufbringt
 	bool  mCanPushBodies = true;
@@ -133,6 +138,10 @@ private:
 	Vec3   mGroundVelocity = Vec3::sZero();
 	BodyID mGroundBody;
 	RVec3  mGroundContactPosition;
+	// Transform des Bodenkoerpers am ENDE des letzten Ticks. Daraus wird die
+	// Mitnahme als relativer Frame gerechnet, nicht aus v*dt.
+	RMat44 mGroundTransform = RMat44::sIdentity();
+	bool   mHasGroundTransform = false;
 
 	std::vector<CharacterContact> mContacts;
 	const std::vector<CharacterVirtual *> *mOthers = nullptr;

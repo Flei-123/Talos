@@ -33,7 +33,8 @@ physics_system.Update(1.0f / 60.0f, 1, &temp, &jobs);
 | Slope-Limit | `mMaxSlopeAngle`; 30° begehbar, 60° nicht (gemessen) |
 | Step-Up / Step-Down | Dreisprung hoch–vor–runter, `mMaxStepHeight` |
 | Ground-Snap („stick to floor") | verhindert Hüpfen beim Bergablaufen |
-| Bewegte Plattformen | Mitnahme über die Oberflächengeschwindigkeit am Kontakt |
+| Bewegte Plattformen | **relativer Frame**: Lage im Körper festhalten, mit dessen neuem Transform auflösen — auch bei Drehung |
+| Rotierende Plattformen | Position **und** Blickrichtung werden mitgedreht (`mFollowPlatformRotation`) |
 | Push-Objects | begrenzte Kraft (`mMaxPushForce`), Masse zählt |
 | Character vs. Character | `SetOtherCharacters()` |
 | Ducken | `SetShape()` prüft Überlappung und verweigert das Aufstehen |
@@ -63,10 +64,33 @@ Auf Dreiecksnetzen ist die Behandlung innerer Kanten Pflicht (§8.1), sonst blei
 der Charakter an jeder Dreieckskante hängen. In TALOS erledigt das die
 Narrowphase seit **A28** für alle Körper — der Controller muss nichts extra tun.
 
+## Bewegte Plattformen — gemessen
+
+Karussell: kinematische Scheibe, 1 rad/s um die Hochachse, Charakter steht 2,5 m
+vom Zentrum entfernt, keine eigene Eingabe.
+
+| | Radius nach 4 s | Blickrichtung |
+|---|---|---|
+| Mitnahme über `v · dt` (erste Fassung) | 2,51 → **2,583 m** (driftet nach außen) | bleibt stehen |
+| **relativer Frame** (jetzt) | **2,500 m** (exakt) | dreht mit |
+
+Der Grund für den Drift: Die Tangentialgeschwindigkeit ist nur die
+*Momentanrichtung*. Wer sie einen Tick lang geradeaus fortführt, verlässt die
+Kreisbahn — jeden Tick ein Stück. Richtig ist, die Lage **im Körper** zu merken
+und mit dessen neuem Transform wieder aufzulösen. Genau das meint §8.1 mit
+„Moving-Platform-Mitnahme über relativen Frame".
+
+Eine **kippende** Plattform legt den Charakter nicht um: Übernommen wird nur die
+Drehung um seine Hochachse.
+
 ## Grenzen
 
-- **Keine Rotation der Plattform**: Ein Fahrstuhl, der sich *dreht*, nimmt den
-  Charakter linear mit, dreht ihn aber nicht. (§8.1 nennt das als Edge-Case.)
+- **Kein Schwimmen** — nicht der Controller, sondern die **Engine** hat kein
+  Wasser. Auftrieb ist §8.4 (P1) und noch nicht gebaut. Sobald es Buoyancy gibt,
+  ist Schwimmen ein Zustand *im Charakter*, keine neue Physik.
+- **Kein Klettern/Leitern** — das ist Spiellogik: Der Controller liefert
+  Bodenzustand, Kontakte und Normalen; was daraus „klettern" wird, entscheidet
+  das Spiel.
 - **Kein „rigid-body-basierter" Zweit-Controller**. Der EDD nennt ihn optional;
-  wer einen simulierten Charakter will, nimmt eine Kapsel mit gesperrter Rotation.
-- **Kein Schwimmen/Klettern** — das ist Spiellogik, nicht Physik.
+  wer einen simulierten Charakter will, nimmt heute eine Kapsel mit gesperrter
+  Rotation (`mAllowedDOFs`) und einen Motor.

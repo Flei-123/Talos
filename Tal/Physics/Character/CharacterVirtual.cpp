@@ -368,11 +368,35 @@ void CharacterVirtual::Update(float inDeltaTime, const Vec3 &inGravity)
 	else if (mLinearVelocity.Dot(mUp) < 0.0f)
 		mLinearVelocity -= mUp * mLinearVelocity.Dot(mUp);   // nicht in den Boden drücken
 
-	// 2. Mitnahme durch bewegte Plattformen (§8.1 relativer Frame): Die
-	// Bewegung der Plattform wird ADDIERT, nicht in die eigene Geschwindigkeit
-	// übernommen — sonst behielte der Charakter den Schwung, wenn er absteigt.
+	// 2. Mitnahme durch bewegte Plattformen (§8.1 relativer Frame).
+	// NICHT ueber v*dt: bei einer DREHENDEN Plattform ist die Tangentialgeschwindigkeit
+	// nur die Momentanrichtung, und wer sie geradeaus fortfuehrt, wandert pro Tick
+	// ein Stueck nach aussen (gemessen: 2,51 -> 2,58 m Radius in 4 s auf einem
+	// Karussell mit 1 rad/s). Richtig ist der relative Frame: die Lage des
+	// Charakters IM Koerper festhalten und mit dessen neuem Transform wieder
+	// aufloesen. Damit stimmt die Bahn exakt, auch bei Drehung.
 	Vec3 displacement = mLinearVelocity * inDeltaTime;
-	if (mGroundState == EGroundState::OnGround) displacement += mGroundVelocity * inDeltaTime;
+	if (mGroundState == EGroundState::OnGround && mHasGroundTransform && mSystem != nullptr)
+	{
+		const Body *ground = mSystem->TryGetBody(mGroundBody);
+		if (ground != nullptr)
+		{
+			RMat44 now = ground->GetCenterOfMassTransform();
+			RVec3 local = mGroundTransform.InversedRotationTranslation() * mPosition;
+			RVec3 carried = now * local;
+			displacement += ToVec3(carried - mPosition);
+
+			// Eigendrehung: nur die Komponente um die Up-Achse uebernehmen —
+			// eine kippende Plattform darf den Charakter nicht umlegen.
+			if (mSettings.mFollowPlatformRotation)
+			{
+				Quat delta = now.GetQuaternion() * mGroundTransform.GetQuaternion().Conjugated();
+				float angle_about_up = 2.0f * ATan2(Vec3(delta.x, delta.y, delta.z).Dot(mUp), delta.w);
+				if (Abs(angle_about_up) > 1.0e-6f)
+					mRotation = (Quat::sRotation(mUp, angle_about_up) * mRotation).Normalized();
+			}
+		}
+	}
 
 	// 3. Aus Durchdringungen heraus (kann durch fremde Bewegung entstanden sein)
 	ResolvePenetration();
@@ -389,6 +413,18 @@ void CharacterVirtual::Update(float inDeltaTime, const Vec3 &inGravity)
 
 	// 7. Dynamische Körper anschieben
 	PushBodies(inDeltaTime);
+
+	// Transform des Bodenkoerpers fuer den naechsten Tick sichern (relativer Frame).
+	mHasGroundTransform = false;
+	if (mGroundState == EGroundState::OnGround && mSystem != nullptr)
+	{
+		const Body *ground = mSystem->TryGetBody(mGroundBody);
+		if (ground != nullptr)
+		{
+			mGroundTransform = ground->GetCenterOfMassTransform();
+			mHasGroundTransform = true;
+		}
+	}
 
 	// 8. Geschwindigkeit an die Realität anpassen: Was durch Gleiten und
 	// Depenetration verhindert wurde, darf nicht in der Geschwindigkeit

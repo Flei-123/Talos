@@ -362,3 +362,40 @@ TEST_CASE("S20 Character", "Netcode: (Zustand, Eingabe) -> Zustand ist reproduzi
 	CHECK((double)c.GetPosition().y > 0.0);
 	CHECK(c.GetStateHash() != 0);
 }
+
+TEST_CASE("S20 Character", "Karussell: rotierende Plattform traegt exakt und dreht mit")
+{
+	World w(64);
+	BodyCreationSettings disc(new BoxShape(Vec3(4.0f, 0.25f, 4.0f)), RVec3(0, 0, 0), Quat::sIdentity(),
+	                          EMotionType::Kinematic, LAYER_MOVING);
+	disc.mFriction = 1.0f;
+	BodyID did = w.mSystem.CreateAndAddBody(disc);
+	w.mSystem.TryGetBody(did)->SetAngularVelocity(Vec3(0, 1.0f, 0));      // 1 rad/s
+	w.mSystem.OptimizeBroadPhase();
+
+	CharacterVirtual c(DefaultSettings(), RVec3(2.5f, 1.2f, 0), &w.mSystem);
+	Walk(w, c, 30);
+	REQUIRE(c.IsSupported());
+
+	float start_radius = Vec3((float)c.GetPosition().x, 0, (float)c.GetPosition().z).Length();
+	float start_angle = ATan2((float)c.GetPosition().z, (float)c.GetPosition().x);
+	Quat start_rotation = c.GetRotation();
+
+	Walk(w, c, 180);                                                      // 3 s ohne eigene Eingabe
+
+	float radius = Vec3((float)c.GetPosition().x, 0, (float)c.GetPosition().z).Length();
+	float angle = ATan2((float)c.GetPosition().z, (float)c.GetPosition().x);
+	float turned = start_angle - angle;
+	while (turned < 0.0f) turned += 2.0f * cPi;
+
+	// Mit v*dt statt relativem Frame driftete der Radius sichtbar nach aussen
+	// (2,51 -> 2,58 m in 4 s). Der relative Frame haelt ihn exakt.
+	CHECK_NEAR((double)radius, (double)start_radius, 0.01);
+	// Drehung um 1 rad/s * 3 s = 3 rad mitgefahren
+	CHECK_NEAR((double)turned, 3.0, 0.15);
+	// ... und die Blickrichtung ist mitgedreht, nicht stehengeblieben.
+	Quat delta = c.GetRotation() * start_rotation.Conjugated();
+	float own_turn = Abs(2.0f * ATan2(Vec3(delta.x, delta.y, delta.z).Dot(Vec3::sAxisY()), delta.w));
+	CHECK_MSG(own_turn > 2.5f, "die Blickrichtung wurde nicht mitgedreht");
+	CHECK(c.IsSupported());
+}
