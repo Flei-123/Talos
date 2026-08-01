@@ -515,3 +515,48 @@ TEST_CASE("S24 C-API", "Floating Origin und Sanity-Zaehler ueber die C-API")
 	tal_character_destroy(w, ch);
 	tal_world_destroy(w);
 }
+
+// ================================================================ Ruhekontakte
+//
+// mReportPersisted war eine Variable, die niemand setzen konnte: über die
+// C-API meldete ein Körper, der ruhig auf dem Boden liegt, GAR KEINEN Kontakt.
+// "Steht etwas auf mir" war damit nicht beantwortbar.
+TEST_CASE("S24 C-API", "Bestehende Kontakte werden gemeldet")
+{
+	tal_world *w = MakeWorld(1024, TAL_CONTACTS_ALL);
+	REQUIRE(w != nullptr);
+	AddBox(w, v3(50.0f, 0.5f, 50.0f), v3(0.0f, -0.5f, 0.0f), TAL_MOTION_STATIC, 0);
+	tal_shape *s = tal_shape_box(v3(0.5f, 0.5f, 0.5f), 0.05f);
+	tal_body_settings bs;
+	tal_body_settings_init(&bs, s, v3(0.0f, 0.5f, 0.0f), TAL_MOTION_DYNAMIC, 1);
+	bs.allow_sleeping = 0;             // sonst hört die Welt irgendwann auf zu reden
+	tal_body_create(w, &bs, 1);
+	tal_shape_release(s);
+
+	for (int i = 0; i < 120; ++i) tal_world_step(w, 1.0f / 60.0f, 1);
+	uint32_t persisted = 0;
+	uint32_t n = tal_world_get_num_contact_events(w);
+	const tal_contact_event *ev = tal_world_get_contact_events(w);
+	for (uint32_t i = 0; i < n; ++i)
+		if (ev[i].type == TAL_CONTACT_PERSISTED) ++persisted;
+	CHECK_MSG(persisted > 0, "eine ruhende Kiste meldet keinen Kontakt");
+
+	// Und ohne das Bit bleibt es beim alten, billigen Verhalten.
+	tal_world_destroy(w);
+	w = MakeWorld(1024, TAL_CONTACTS_ADDED);
+	AddBox(w, v3(50.0f, 0.5f, 50.0f), v3(0.0f, -0.5f, 0.0f), TAL_MOTION_STATIC, 0);
+	tal_shape *s2 = tal_shape_box(v3(0.5f, 0.5f, 0.5f), 0.05f);
+	tal_body_settings bs2;
+	tal_body_settings_init(&bs2, s2, v3(0.0f, 0.5f, 0.0f), TAL_MOTION_DYNAMIC, 1);
+	bs2.allow_sleeping = 0;
+	tal_body_create(w, &bs2, 1);
+	tal_shape_release(s2);
+	for (int i = 0; i < 120; ++i) tal_world_step(w, 1.0f / 60.0f, 1);
+	uint32_t p2 = 0;
+	uint32_t n2 = tal_world_get_num_contact_events(w);
+	const tal_contact_event *ev2 = tal_world_get_contact_events(w);
+	for (uint32_t i = 0; i < n2; ++i)
+		if (ev2[i].type == TAL_CONTACT_PERSISTED) ++p2;
+	CHECK(p2 == 0);
+	tal_world_destroy(w);
+}

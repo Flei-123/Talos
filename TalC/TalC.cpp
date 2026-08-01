@@ -315,6 +315,11 @@ tal_world *tal_world_create(const tal_world_settings *in_settings)
 	if (in_settings->num_threads > 0) w->mJobs.reset(new JobSystemThreadPool(in_settings->num_threads));
 	else w->mJobs.reset(new JobSystemSingleThreaded());
 	w->mCollectContacts = in_settings->collect_contact_events != 0;
+	// Bit 1 schaltet die BESTEHENDEN Kontakte dazu. Ohne das war mReportPersisted
+	// eine Variable, die nie jemand setzen konnte: ein Koerper, der ruhig auf dem
+	// Boden liegt, meldete GAR KEINEN Kontakt, und "steht etwas auf mir" war ueber
+	// die C-API nicht beantwortbar.
+	w->mContacts.mReportPersisted = (in_settings->collect_contact_events & TAL_CONTACTS_PERSISTED) != 0;
 	if (w->mCollectContacts) w->mSystem.SetContactListener(&w->mContacts);
 	return w;
 }
@@ -1007,8 +1012,10 @@ void tal_constraint_set_motor(tal_constraint *in_constraint, const tal_motor_set
 {
 	if (in_constraint == nullptr || in_motor == nullptr) { Err("tal_constraint_set_motor: NULL"); return; }
 	Constraint *c = Cn(in_constraint);
-	if (HingeConstraint *h = dynamic_cast<HingeConstraint *>(c)) { FillMotor(h->GetMotorSettings(), *in_motor); return; }
-	if (SliderConstraint *s = dynamic_cast<SliderConstraint *>(c)) { FillMotor(s->GetMotorSettings(), *in_motor); return; }
+	if (HingeConstraint *h = dynamic_cast<HingeConstraint *>(c))
+	{ FillMotor(h->GetMotorSettings(), *in_motor); return; }
+	if (SliderConstraint *s = dynamic_cast<SliderConstraint *>(c))
+	{ FillMotor(s->GetMotorSettings(), *in_motor); return; }
 	Err("tal_constraint_set_motor: dieser Constraint-Typ hat keinen Motor");
 }
 

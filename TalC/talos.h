@@ -147,6 +147,19 @@ void tal_set_error_handler(tal_error_fn in_fn, void *in_user);
 const char *tal_get_last_error(void);
 void tal_clear_last_error(void);
 
+/* Was die Kontaktliste aufsammelt. Bitmaske, damit die teure Variante nicht
+ * jeder zahlt: bestehende Kontakte sind pro Tick so viele, wie Koerper sich
+ * beruehren, neue nur so viele, wie neu dazukommen.
+ *   OFF        gar nichts (spart die Liste ganz)
+ *   ADDED      neue und geloeste Kontakte  -> "es hat gekracht"
+ *   PERSISTED  zusaetzlich die bestehenden -> "steht etwas auf mir"
+ * ADDED allein war lange die einzige Moeglichkeit; ein Koerper, der ruhig auf
+ * dem Boden liegt, meldete damit gar nichts. */
+#define TAL_CONTACTS_OFF       0
+#define TAL_CONTACTS_ADDED     1
+#define TAL_CONTACTS_PERSISTED 2
+#define TAL_CONTACTS_ALL       (TAL_CONTACTS_ADDED | TAL_CONTACTS_PERSISTED)
+
 /* ---------------------------------------------------------------- Welt */
 typedef struct tal_world_settings {
 	uint32_t max_bodies;             /* Voreinstellung 10240 */
@@ -154,7 +167,7 @@ typedef struct tal_world_settings {
 	uint32_t temp_allocator_bytes;   /* Frame-Arena (§15.3), Voreinstellung 32 MiB */
 	uint32_t num_position_steps;     /* 0 = Voreinstellung der Engine */
 	tal_vec3 gravity;
-	int      collect_contact_events; /* 0 = aus (spart die Ereignisliste) */
+	int      collect_contact_events; /* TAL_CONTACTS_*, siehe oben */
 	uint32_t reserved[4];            /* MINOR-Erweiterungen ohne ABI-Bruch */
 } tal_world_settings;
 

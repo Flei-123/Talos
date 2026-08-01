@@ -103,6 +103,15 @@ if [ -n "$SAMPLE_SUITE" ]; then
   echo "-> $OUT/talsamples"
 fi
 
+# Statische Bibliothek (§12.6): alles ausser Tests, Samples und den Main.cpp
+# der Werkzeuge. Das ist, was ein fremdes Projekt (Daidalos) einbindet - ohne
+# sie muesste es die Objektdateien einzeln zusammensuchen und bei jedem neuen
+# .cpp nachziehen.
+LIB_OBJS=$(echo $OBJS | tr ' ' '\n' | grep -v 'UnitTests_' | grep -v 'TalC_Sample' | tr '\n' ' ')
+rm -f $OUT/libtalos.a
+ar rcs $OUT/libtalos.a $LIB_OBJS
+echo "-> $OUT/libtalos.a"
+
 # §18 S24: Die C-API muss sich mit einem C-COMPILER uebersetzen lassen. Ein
 # C++-Compiler auf talos.h beweist das NICHT — er akzeptiert deutlich mehr.
 # -pedantic ist Absicht: genau daran scheitert C++-Syntax, die sich einschleicht.
