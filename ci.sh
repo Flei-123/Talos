@@ -132,6 +132,30 @@ else
 	note "ASSETS: FEHLER"
 fi
 
+# ---------------------------------------------------------------- 3e. C-API (S24)
+# Zwei getrennte Fragen: (1) Ist talos.h WIRKLICH C? (2) Tut die Schicht, was
+# sie verspricht? Ein C++-Compiler beantwortet Frage 1 NICHT — er akzeptiert
+# deutlich mehr als C.
+step "C-API: Header als reines C uebersetzen (§15.1)"
+if gcc -std=c11 -Wall -Wextra -pedantic -Werror -fsyntax-only -x c TalC/talos.h 2> /tmp/talos_ci_capi_header.log; then
+	echo "  gcc -std=c11 -pedantic -Werror: sauber"
+	note "C-API Header (reines C11): sauber"
+else
+	head -20 /tmp/talos_ci_capi_header.log
+	FAIL=1
+	note "C-API Header: FEHLER"
+fi
+
+step "C-API: Beispielprogramm (von C aus gebaut und gelaufen)"
+if ./build/talc_sample > /tmp/talos_ci_capi.log 2>&1; then
+	grep -E "Version|Rollback|Fehlerbehandlung|Tuch" /tmp/talos_ci_capi.log
+	note "C-API Sample: bestanden"
+else
+	tail -10 /tmp/talos_ci_capi.log
+	FAIL=1
+	note "C-API Sample: FEHLER"
+fi
+
 # ---------------------------------------------------------------- 4. skalarer Pfad
 build _scalar scalar g++ || true
 tests _scalar "skalarer Mathe-Pfad (TAL_MATH_FORCE_SCALAR)"

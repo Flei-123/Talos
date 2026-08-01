@@ -17,7 +17,7 @@ const char *ShapeSubTypeName(EShapeSubType inSubType)
 
 void Shape::SaveBinaryState(StreamOut &inStream) const
 {
-	uint32 version = TAL_VERSION;
+	uint32 version = TAL_ENGINE_VERSION;
 	inStream.Write(version);
 	uint8 type = (uint8)mShapeType, sub = (uint8)mShapeSubType;
 	inStream.Write(type); inStream.Write(sub);

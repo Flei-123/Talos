@@ -102,4 +102,15 @@ if [ -n "$SAMPLE_SUITE" ]; then
   $CXX $COMMON $ARCH $FLAGS $DEFS $SAMPLE_SUITE $LIB_OBJS -o "$OUT/talsamples" -pthread
   echo "-> $OUT/talsamples"
 fi
+
+# §18 S24: Die C-API muss sich mit einem C-COMPILER uebersetzen lassen. Ein
+# C++-Compiler auf talos.h beweist das NICHT — er akzeptiert deutlich mehr.
+# -pedantic ist Absicht: genau daran scheitert C++-Syntax, die sich einschleicht.
+if [ -e TalC/Sample.c ]; then
+  CC="${CC:-gcc}"
+  LIB_OBJS=$(echo $OBJS | tr ' ' '\n' | grep -v 'UnitTests_' | tr '\n' ' ')
+  $CC -std=c11 -Wall -Wextra -pedantic -O2 -c TalC/Sample.c -o $OUT/obj/TalC_Sample.o
+  $CXX $COMMON $ARCH $FLAGS $OUT/obj/TalC_Sample.o $LIB_OBJS -o "$OUT/talc_sample" -pthread
+  echo "-> $OUT/talc_sample"
+fi
 echo "BUILD OK"

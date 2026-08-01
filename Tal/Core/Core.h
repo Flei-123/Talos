@@ -9,10 +9,14 @@
 #include <utility>
 
 // ---------------------------------------------------------------- Version §15.1
-#define TAL_VERSION_MAJOR 0
-#define TAL_VERSION_MINOR 3
-#define TAL_VERSION_PATCH 0
-#define TAL_VERSION ((TAL_VERSION_MAJOR << 16) | (TAL_VERSION_MINOR << 8) | TAL_VERSION_PATCH)
+// INTERNE Version des Kerns (Asset-Format, Serialisierung). Die OEFFENTLICHE
+// Version steht in TalC/talos.h als TAL_VERSION_* — sie ist die ABI-Zusage an
+// Anwender. Beide gleich zu benennen war eine Falle: der Praeprozessor nahm
+// stillschweigend die zuerst gesehene Definition.
+#define TAL_ENGINE_VERSION_MAJOR 0
+#define TAL_ENGINE_VERSION_MINOR 3
+#define TAL_ENGINE_VERSION_PATCH 0
+#define TAL_ENGINE_VERSION ((TAL_ENGINE_VERSION_MAJOR << 16) | (TAL_ENGINE_VERSION_MINOR << 8) | TAL_ENGINE_VERSION_PATCH)
 
 // ---------------------------------------------------------------- Compile-Flags §15.4
 // TAL_DOUBLE_PRECISION           -> tal_rvec3 = double  (§13.2, Z9)
