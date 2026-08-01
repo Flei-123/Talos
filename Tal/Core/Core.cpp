@@ -8,6 +8,9 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#if defined(_WIN32)
+#include <malloc.h>
+#endif
 #include <algorithm>
 
 namespace Talos {
@@ -68,11 +71,26 @@ static void *DefaultAlignedAllocate(size_t inSize, size_t inAlignment)
 	TAL_ASSERT(!gDisallowAllocations, "Regel P1 (§6.6): kein malloc im Tick");
 	sAllocCount.fetch_add(1, std::memory_order_relaxed);
 	size_t sz = ((inSize + inAlignment - 1) / inAlignment) * inAlignment;
+#if defined(_WIN32)
+	// posix_memalign gibt es auf Windows nicht, und _aligned_malloc-Speicher
+	// darf NICHT mit free() zurueckgegeben werden - er traegt einen Offset vor
+	// dem Zeiger. Beides zusammen, sonst ist der erste Aligned-Free ein
+	// Heap-Corruption-Absturz irgendwo spaeter.
+	return _aligned_malloc(sz, inAlignment < sizeof(void *) ? sizeof(void *) : inAlignment);
+#else
 	void *p = nullptr;
 	if (posix_memalign(&p, inAlignment < sizeof(void *) ? sizeof(void *) : inAlignment, sz) != 0) return nullptr;
 	return p;
+#endif
 }
-static void DefaultAlignedFree(void *inBlock) { std::free(inBlock); }
+static void DefaultAlignedFree(void *inBlock)
+{
+#if defined(_WIN32)
+	_aligned_free(inBlock);
+#else
+	std::free(inBlock);
+#endif
+}
 
 AllocateFunction        Allocate        = DefaultAllocate;
 FreeFunction            Free            = DefaultFree;
