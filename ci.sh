@@ -121,6 +121,17 @@ else
 	note "SAMPLES: FEHLER"
 fi
 
+# ---------------------------------------------------------------- 3d. Asset-Pipeline (S18/S19)
+step "ASSETS: Pipeline und Validierung"
+if ./build/talasset --demo > /tmp/talos_ci_asset.log 2>&1; then
+	grep -E "Huellen|Cache:" /tmp/talos_ci_asset.log | tail -3
+	note "ASSETS: Pipeline gruen"
+else
+	tail -10 /tmp/talos_ci_asset.log
+	FAIL=1
+	note "ASSETS: FEHLER"
+fi
+
 # ---------------------------------------------------------------- 4. skalarer Pfad
 build _scalar scalar g++ || true
 tests _scalar "skalarer Mathe-Pfad (TAL_MATH_FORCE_SCALAR)"

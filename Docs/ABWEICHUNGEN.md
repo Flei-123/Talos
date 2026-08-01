@@ -437,3 +437,19 @@ dedupliziert per Hash, Transforms, Farben, Text") aber ohne Format. Festgelegt i
 | **Behoben** | `mLocalPoint1` wird mitgeschrieben und gelesen; Snapshot-Magic auf `"TAL"` + Version 3 angehoben (alte Snapshots werden sauber abgelehnt statt falsch gelesen). |
 | **Verifikation** | Messreihe nach dem Fix: **alle Konfigurationen bis 500 Körper ✅**, beide Shape-Mischungen. Regressionstest „S17 Kollision / Rollback bleibt bit-identisch bei 300 Koerpern (A31)". |
 | **Lehre** | Der Snapshot muss **jeden** Zustand enthalten, den der nächste Tick liest — auch den, der nur in einem Ausnahmepfad gebraucht wird. Der A7-Fix hat 2026 einen neuen Zustand eingeführt und der Snapshot ist nicht mitgewachsen. |
+
+---
+
+## A32 — CoACD und V-HACD sind nicht eingebunden **[E, offen]**
+
+§14.2 empfiehlt ausdrücklich, die Konvex-Zerlegung **nicht selbst zu bauen**,
+sondern CoACD (Qualität) und V-HACD (Geschwindigkeit) als externe Bibliotheken
+einzubinden — „5 MT Integration statt 20+ MT Eigenbau".
+
+| | |
+|---|---|
+| **Warum nicht** | Auf diesem Server gibt es keinen Paketzugang für die Bibliotheken (`apt` ist bereits an `libclang-dev` gescheitert, siehe A24). |
+| **Stattdessen** | Das Interface `Decomposer` ist da und dokumentiert; ein Adapter ist ~50 Zeilen. Als Fallback gibt es `SplitDecomposer`: rekursives Teilen an der längsten Achse durch den Median, deterministisch, mit hartem Hüllen- und Tiefenlimit. |
+| **Gemessen** | L-Profil (2,448 Volumen): eine einzelne Hülle **+44 %** zu groß (die Innenecke wird zubetoniert), Zerlegung in 2 Hüllen **±0,0 %**. Für diesen Fall reicht der Fallback vollständig. |
+| **Ehrlich dazu** | Der Fallback teilt **achsenparallel nach Dreiecksanzahl**, nicht nach Konkavität. Bei organischen Formen (Fels, Baum, Charakter-Prop) wird er deutlich mehr Hüllen brauchen als CoACD und dünne Features schlechter treffen. Für Kisten, Rohre, L-/T-/U-Profile und alles Gebaute ist er brauchbar. |
+| **Nächster Schritt** | Auf einer Maschine mit Netzzugang CoACD als `Decomposer` anbinden und dieselbe Messreihe fahren — die Zahlen stehen dann direkt nebeneinander. |

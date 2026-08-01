@@ -37,6 +37,7 @@ esac
 
 # TalViewer/Main.cpp ist ein eigenes Programm, nicht Teil der Bibliothek.
 SRC=$(find Tal TalC TalTools TalViewer -name '*.cpp' ! -name 'Main.cpp' | sort)
+# Main.cpp der Werkzeuge werden separat zu eigenen Programmen gelinkt.
 TEST_SRC=$(find UnitTests -name '*.cpp' | sort)
 
 echo "TALOS build: mode=$MODE arch=$ARCH jobs=$JOBS"
@@ -85,10 +86,11 @@ echo "-> $OUT/test_talos"
 SAMPLE_SUITE=$(ls Samples/Framework/*.cpp Samples/Samples*.cpp 2>/dev/null | sort)
 
 # Samples + PerformanceTest + Viewer
-for s in Samples/Diag*.cpp Samples/Fuzz.cpp Samples/HashProbe.cpp Samples/RecordDemo.cpp PerformanceTest/*.cpp TalViewer/Main.cpp; do
+for s in Samples/Diag*.cpp Samples/Fuzz.cpp Samples/HashProbe.cpp Samples/RecordDemo.cpp PerformanceTest/*.cpp TalViewer/Main.cpp TalTools/Main.cpp; do
   [ -e "$s" ] || continue
   name=$(basename "$s" .cpp)
   [ "$s" = "TalViewer/Main.cpp" ] && name=talviewer
+  [ "$s" = "TalTools/Main.cpp" ] && name=talasset
   LIB_OBJS=$(echo $OBJS | tr ' ' '\n' | grep -v 'UnitTests_' | tr '\n' ' ')
   $CXX $COMMON $ARCH $FLAGS $DEFS "$s" $LIB_OBJS -o "$OUT/$name" -pthread
   echo "-> $OUT/$name"

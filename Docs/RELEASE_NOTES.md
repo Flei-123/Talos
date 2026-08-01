@@ -16,13 +16,16 @@ Stand: 31.07.2026. Präfix `tal_`/`TAL_`, Namespace `Talos`.
 | **S14** | Profiler (Chrome-Trace) + Shape-Serialisierung mit Content-Hash | ✅ Asset v1 lädt in v2 |
 | **S15** | Testsuite: Fuzzing mit Repro-Minimierung, Perf-Regression, Sanitizer, CI-Matrix | ✅ CI grün |
 | **S16** | Eigenständiger Viewer: Recorder, Netzwerk-Streaming, Scrubbing, Rückwärts | ✅ Session rückwärts abspielbar |
-| **S17** | 105 Samples + Dokumentation | ✅ jedes Sample headless mit Rollback-Hash |
+| **S17** | 107 Samples + Dokumentation | ✅ jedes Sample headless mit Rollback-Hash |
+| **S18** | Mesh-Aufbereitung (Welding, Degenerate, Winding, Non-Manifold), Konvex-Zerlegung, Asset-Pipeline mit Cache | ✅ kaputtes Künstler-Mesh → benutzbares Shape ohne Handarbeit |
+| **S19** | Validierung mit Fix-Vorschlägen, Preview mit Farbcodierung, Auto-Rebuild | ✅ alle Warnungen aus §14.7 |
 
 **Phase C (S8–S12) ist die EDD-Marke „eigenes Spiel möglich".** Sie ist erreicht.
+**Phase E (S18–S19) ist die Marke „benutzbare Bibliothek mit Tooling".** Ebenfalls erreicht.
 
 ## Zahlen
 
-- **106 Unit-Tests**, 0 Fehler — in release, debug, checked, skalar, TSan, ASan
+- **116 Unit-Tests**, 0 Fehler — in release, debug, checked, skalar, TSan, ASan
 - **107 Samples**, 0 Fehler — jedes mit Determinismus- und Rollback-Prüfung
 - **200 Fuzz-Seeds** à 240 Ticks, 0 Invariantenverletzungen
 - Simulation **bit-identisch** über 1–16 Threads und zwischen SSE- und Skalarpfad
@@ -53,6 +56,7 @@ warum sie existieren:
 | **A7** | Turm ohne Sleeping kippt ab 30 Blöcken nach 660–960 Ticks | verzögert, nicht gelöst |
 | **A12** | „≥5× Speedup auf 8 Kernen" | auf dem 4-Kern-Server nicht prüfbar |
 | **A4** | serielle Gelenkketten (40 Glieder: 29,96 m Fehler) | bewusste Grenze, kein Featherstone |
+| **A32** | CoACD/V-HACD nicht eingebunden (kein Paketzugang) | Interface steht, Fallback misst am L-Profil ±0,0 % |
 
 Vollständig mit Messwerten in `Docs/ABWEICHUNGEN.md`.
 
@@ -60,7 +64,6 @@ Vollständig mit Messwerten in `Docs/ABWEICHUNGEN.md`.
 
 | Stufe | Inhalt |
 |---|---|
-| S18/S19 | Asset-Pipeline (Konvexzerlegung, Mesh-Aufbereitung) |
 | S20–S23 | Character-Controller, Fahrzeuge, Ragdolls, Soft Bodies |
 | S24 | C-API (`TalC/` ist leer) |
 | S25 | Double-Precision-Modus, Härtung nach §13 |
