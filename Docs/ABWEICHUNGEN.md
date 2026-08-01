@@ -518,3 +518,79 @@ gehört in die Fahrzeugauslegung — nicht in die Engine.
 **Bewertung:** Der Fahrzeugkern steht und ist nachrechenbar. Für ein Spiel fehlt
 die Auslegungsschicht (Schwerpunkt, Trägheitstensor, Bremsmoment im Substep) —
 das ist die zweite Hälfte der 45 MT.
+
+---
+
+## A34 — Der Dihedral-Gradient hatte das falsche Vorzeichen **[I, behoben]**
+
+**Gefunden durch:** numerische Ableitung gegen die Formel (zentrale Differenzen,
+`eps = 1e-6`), nachdem der erste Tuch-Test explodierte.
+
+**Symptom:** Ein an einer Reihe aufgehängtes Tuch mit Biege-Constraints flog auf
+**2,1·10⁷ m**. Ohne Biege-Constraints war dasselbe Tuch stabil.
+
+**Ursache:** Die `q_i` aus der PBD-Literatur (Müller et al. 2007) sind **nicht**
+`∂d/∂p_i` mit `d = n1·n2`, sondern deren **Negatives**. Gemessen: Verhältnis
+`numerisch / Formel = -1,000` in allen zwölf Komponenten. Damit gilt
+
+    grad_i C = -(1/s)·∂d/∂p_i = +q_i / s,     s = sqrt(1-d²)
+
+Der Code rechnete mit `-q_i/s`. Der Constraint zog die Falte damit **auf**,
+statt sie zu schließen — der Solver pumpt in jedem Substep Energie hinein.
+
+**Lehre:** Ein Vorzeichen in einer Gradientenformel findet kein Compiler, kein
+Sanitizer und kein Code-Review zuverlässig. Nur eine numerische Ableitung.
+
+---
+
+## A35 — Der Gegenimpuls kam aus der Positionskorrektur **[I, behoben]**
+
+**Gefunden durch:** Sample `soft_push_rigid` (Impulserhalt).
+
+**Symptom:** Eine 2-kg-Kiste, auf die ein Stoffsack fiel, flog **8,7 m** weit.
+
+**Ursache:** `impulse = m · Korrektur / h`. Die Positionskorrektur enthält auch
+das Auflösen **bereits bestehender** Durchdringung. Bei `h = 1/300 s` wird aus
+2 cm Überlappung ein Impuls von `m·0,02/0,0033` — pro Vertex und pro Substep.
+
+**Behoben:** Der Gegenimpuls kommt jetzt aus der **Geschwindigkeit**: er stoppt
+die Annäherung (`jn = -m·v_n`, nur bei `v_n < 0`) plus Reibung, begrenzt auf
+`mu·jn`. Mehr Impuls hat der Vertex nicht. Gemessen: 5 kg mit 2 m/s gegen eine
+freie 2-kg-Kiste → Kiste 1,459 m/s, Impulserhalt **95,8 %**.
+
+---
+
+## A36 — Das Nachziehen der Wurzel bewegte fixierte Vertices **[I, behoben]**
+
+**Gefunden durch:** Sample `soft_cloth_hang` (Aufhängung auf 1e-4 m geprüft).
+
+**Symptom:** Ein an der Wand aufgehängter Vorhang rutschte langsam die Wand
+hinunter.
+
+**Ursache:** Der Soft Body zieht seine Wurzel dem Schwerpunkt nach (`local -=
+com; root += com`), damit die lokalen Zahlen klein bleiben. Für freie Vertices
+ist das eine Identität. Ein Vertex mit `invMass = 0` bewegt sich lokal aber
+**nie** — sein Weltpunkt `root + local` wandert deshalb jeden Tick um den
+Schwerpunktversatz mit.
+
+**Behoben:** Das Nachziehen wird abgeschaltet, sobald ein Vertex fixiert ist.
+Skinning-Ziele (ebenfalls lokal) werden beim Nachziehen mitverschoben.
+
+---
+
+## A37 — Ein an EINER Reihe fixiertes Tuch hat keine Biegesteifigkeit **[E, kein Fehler]**
+
+**Gefunden durch:** Diagnoselauf im Biegetest (Winkelfehler je Constraint).
+
+**Messung:** Durchhang 1,001 m bei maximalem Dihedral-Winkelfehler von
+**0,2 Grad** — bei Compliance 1e-6 wie bei Compliance 1,0 identisch.
+
+**Erklärung:** Eine Randkante gehört nur **einem** Dreieck und bekommt deshalb
+kein Dihedral. Ein an einer Reihe aufgehängtes Tuch dreht als vollkommen flache
+Platte um die Aufhängung, ohne einen einzigen Constraint zu verletzen. Der
+Constraint ist nicht wirkungslos, er wird nicht verletzt.
+
+**Konsequenz für Anwender:** Wer Biegesteifigkeit gegen die Schwerkraft will,
+fixiert **zwei** Reihen. Dann ist der Effekt eindeutig: Durchhang 0,013 m
+(Compliance 1e-7) gegen 0,302 m (Compliance 1,0). Beide Fälle stehen als Samples
+(`soft_bend_stiff`, `soft_bend_loose`).

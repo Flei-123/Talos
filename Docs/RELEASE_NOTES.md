@@ -1,6 +1,6 @@
 # TALOS — Stand und Release-Notes
 
-Stand: 31.07.2026. Präfix `tal_`/`TAL_`, Namespace `Talos`.
+Stand: 01.08.2026. Präfix `tal_`/`TAL_`, Namespace `Talos`.
 
 ## Was fertig ist
 
@@ -22,14 +22,15 @@ Stand: 31.07.2026. Präfix `tal_`/`TAL_`, Namespace `Talos`.
 | **S20** | CharacterVirtual: Sweep, Slide, Slope/Step, Ground-Snap, bewegte Plattformen, Push, Character-vs-Character | ✅ Edge-Cases als Tests |
 | **S21** | Fahrzeuge: Suspension per ShapeCast, Reifen-Constraints mit Reibkreis, Relaxation Length, Getriebe/Differential/Anti-Roll | ⚠️ Kern steht, Trägheitstensor und Motorrad offen (A33) |
 | **S22** | Ragdoll: Skeleton, Pose, `Stabilize()`, `DriveToPose`, SkeletonMapper | ✅ |
+| **S23** | Soft Bodies (XPBD): Edge/Dihedral/Volume/Druck, Kollision gegen Rigid Bodies, Skinning | ✅ `Docs/SOFTBODY.md` |
 
 **Phase C (S8–S12) ist die EDD-Marke „eigenes Spiel möglich".** Sie ist erreicht.
 **Phase E (S18–S19) ist die Marke „benutzbare Bibliothek mit Tooling".** Ebenfalls erreicht.
 
 ## Zahlen
 
-- **151 Unit-Tests**, 0 Fehler — in release, debug, checked, skalar, TSan, ASan
-- **107 Samples**, 0 Fehler — jedes mit Determinismus- und Rollback-Prüfung
+- **167 Unit-Tests**, 0 Fehler — in release, debug, checked, skalar, TSan, ASan
+- **118 Samples**, 0 Fehler — jedes mit Determinismus- und Rollback-Prüfung
 - **200 Fuzz-Seeds** à 240 Ticks, 0 Invariantenverletzungen
 - Simulation **bit-identisch** über 1–16 Threads und zwischen SSE- und Skalarpfad
 
@@ -49,6 +50,9 @@ warum sie existieren:
 | **A30** Jacobi-Modus über mehrere Manifolds desselben Paares | Sample `col_compound_stack` | Compound-Stapel fiel auseinander |
 | **A31** `mLocalPoint1` fehlte im Snapshot | Sample `col_stress_500` | Rollback nicht reproduzierbar ab ~200 Körpern |
 | **A19** Gelenke schlafender Körper | Benchmark-Szene | Datenrennen + 4× langsamer |
+| **A34** Dihedral-Gradient mit falschem Vorzeichen | numerische Ableitung gegen die Formel | aufgehängtes Tuch flog auf 2,1·10⁷ m |
+| **A35** Gegenimpuls aus der Positionskorrektur | Sample `soft_push_rigid` | 2-kg-Kiste flog 8,7 m weit |
+| **A36** Wurzel-Nachziehen bewegte fixierte Vertices | Sample `soft_cloth_hang` | aufgehängter Vorhang rutschte die Wand hinunter |
 | **A20** Diagnosezähler ohne Atomic | ThreadSanitizer | Datenrennen |
 
 ## Was offen ist
@@ -68,7 +72,7 @@ Vollständig mit Messwerten in `Docs/ABWEICHUNGEN.md`.
 | Stufe | Inhalt |
 |---|---|
 | S21 Rest | Trägheitstensor manuell, Motorrad |
-| S23 | Soft Bodies |
+| S23 Rest | Selbstkollision, Tearing, Multithreading des XPBD-Pfads (bewusste Grenzen, `Docs/SOFTBODY.md`) |
 | S24 | C-API (`TalC/` ist leer) |
 | S25 | Double-Precision-Modus, Härtung nach §13 |
 
@@ -76,4 +80,5 @@ Vollständig mit Messwerten in `Docs/ABWEICHUNGEN.md`.
 
 - **Kein Netzwerk-Lockstep zwischen verschieden übersetzten Clients**, solange
   A24 offen ist. Innerhalb derselben Binärdatei ist die Simulation deterministisch.
-- Keine Fahrzeuge, keine Charaktere, keine Soft Bodies.
+- Soft Bodies ohne **Selbstkollision** und single-threaded; Soft gegen Soft
+  kollidiert nicht.

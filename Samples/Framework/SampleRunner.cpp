@@ -83,9 +83,9 @@ RunResult RunOnce(const Sample &inSample, bool inRollback)
 		ctx.Step(1);
 		std::string health = CheckHealth(ctx, t);
 		if (!health.empty()) { r.mError = health; return r; }
-		if (rollback && t + 1 == save_at) ctx.mSystem.SaveState(snapshot);
+		if (rollback && t + 1 == save_at) ctx.SaveAll(snapshot);
 	}
-	r.mHash = ctx.mSystem.GetStateHash();
+	r.mHash = ctx.StateHash();
 
 	if (inSample.mCheck)
 	{
@@ -96,9 +96,9 @@ RunResult RunOnce(const Sample &inSample, bool inRollback)
 	if (rollback)
 	{
 		StreamInBuffer in(snapshot.mData);
-		if (!ctx.mSystem.RestoreState(in)) { r.mError = "RestoreState fehlgeschlagen"; return r; }
+		if (!ctx.RestoreAll(in)) { r.mError = "RestoreState fehlgeschlagen"; return r; }
 		for (uint t = save_at; t < inSample.mTicks; ++t) ctx.Step(1);
-		if (ctx.mSystem.GetStateHash() != r.mHash) r.mError = "Rollback-Hash weicht ab (Z2)";
+		if (ctx.StateHash() != r.mHash) r.mError = "Rollback-Hash weicht ab (Z2)";
 	}
 	return r;
 }

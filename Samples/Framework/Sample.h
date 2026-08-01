@@ -25,6 +25,7 @@
 #include "../../Tal/Collision/Shape/HeightFieldShape.h"
 #include "../../Tal/Physics/Constraints/BasicConstraints.h"
 #include "../../Tal/Physics/Constraints/AdvancedConstraints.h"
+#include "../../Tal/Physics/SoftBody/SoftBody.h"
 #include <functional>
 #include <string>
 #include <vector>
@@ -56,6 +57,11 @@ struct SampleContext
 	JobSystemSingleThreaded mJobs;
 	std::vector<BodyID> mTracked;        // Koerper, die der Check anschaut
 	std::vector<Ref<Constraint>> mConstraints;
+	// §18 S23: Soft Bodies gehoeren NICHT dem PhysicsSystem — also muessen
+	// Hash und Snapshot sie hier mitnehmen, sonst prueft die Suite bei einem
+	// Tuch-Sample nur die Rigid Bodies und meldet gruen, waehrend das Tuch
+	// beliebig driftet.
+	std::vector<Ref<SoftBody>> mSoftBodies;
 
 	explicit SampleContext(uint inMaxBodies = 4096) { mSystem.Init(inMaxBodies, &mBPFilter, &mLayerFilter); }
 
@@ -95,6 +101,30 @@ struct SampleContext
 		                       EMotionType::Static, LAYER_STATIC);
 		s.mIsSensor = true;
 		return mSystem.CreateAndAddBody(s, false);
+	}
+	SoftBody *AddSoftBody(const SoftBodyCreationSettings &inSettings)
+	{
+		Ref<SoftBody> b = new SoftBody(inSettings, mSystem);
+		b->AddToPhysicsSystem();
+		mSoftBodies.push_back(b);
+		return b.GetPtr();
+	}
+	uint64 StateHash() const
+	{
+		uint64 h = mSystem.GetStateHash();
+		for (const Ref<SoftBody> &b : mSoftBodies) h = HashCombine(h, b->GetStateHash());
+		return h;
+	}
+	void SaveAll(StreamOut &inStream) const
+	{
+		mSystem.SaveState(inStream);
+		for (const Ref<SoftBody> &b : mSoftBodies) b->SaveState(inStream);
+	}
+	bool RestoreAll(StreamIn &inStream)
+	{
+		if (!mSystem.RestoreState(inStream)) return false;
+		for (const Ref<SoftBody> &b : mSoftBodies) if (!b->RestoreState(inStream)) return false;
+		return true;
 	}
 	Body *Get(BodyID inID) { return mSystem.TryGetBody(inID); }
 	RVec3 PositionOf(BodyID inID) { Body *b = Get(inID); return b ? b->GetPosition() : RVec3(0, 0, 0); }
