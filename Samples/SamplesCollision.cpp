@@ -26,13 +26,28 @@ public:
 };
 
 // Foerderband: setzt eine Oberflaechengeschwindigkeit (§11.3).
+//
+// WICHTIG fuer die Richtung: mRelativeLinearSurfaceVelocity ist die
+// Geschwindigkeit von Koerper 2 relativ zu Koerper 1. Welcher der beiden im
+// Rueckruf Nummer 1 ist, entscheidet die Broadphase — deshalb wird im Callback
+// geprueft, welcher Koerper das Band ist, und das Vorzeichen entsprechend
+// gesetzt. Wer das ueberspringt, bekommt ein Band, das je nach Paarreihenfolge
+// vorwaerts oder rueckwaerts laeuft.
 class ConveyorListener final : public ContactListener
 {
 public:
-	void OnContactAdded(const Body &, const Body &, const ContactManifold &, ContactSettings &ioSettings) override
-	{ ioSettings.mRelativeLinearSurfaceVelocity = Vec3(3.0f, 0, 0); }
-	void OnContactPersisted(const Body &b1, const Body &b2, const ContactManifold &m, ContactSettings &ioSettings) override
-	{ OnContactAdded(b1, b2, m, ioSettings); }
+	BodyID mBelt;
+	Vec3   mVelocity = Vec3(3.0f, 0, 0);      // Sollgeschwindigkeit der Oberflaeche
+
+	void Apply(const Body &inBody1, const Body &inBody2, ContactSettings &ioSettings) const
+	{
+		if (inBody1.GetID() == mBelt) ioSettings.mRelativeLinearSurfaceVelocity = mVelocity;
+		else if (inBody2.GetID() == mBelt) ioSettings.mRelativeLinearSurfaceVelocity = -mVelocity;
+	}
+	void OnContactAdded(const Body &b1, const Body &b2, const ContactManifold &, ContactSettings &ioSettings) override
+	{ Apply(b1, b2, ioSettings); }
+	void OnContactPersisted(const Body &b1, const Body &b2, const ContactManifold &, ContactSettings &ioSettings) override
+	{ Apply(b1, b2, ioSettings); }
 };
 
 // Zaehlt die groesste Manifold-Punktzahl (§3.3: Box auf Box = 4).
@@ -51,6 +66,7 @@ CountingListener  gCounting;
 PointCountingListener gPoints;
 RejectingListener gRejecting;
 ConveyorListener  gConveyor;
+ConveyorListener  gConveyorRamp;
 
 } // namespace
 
@@ -235,20 +251,80 @@ REGISTER_SAMPLE("Collision", "col_contact_reject", "OnContactValidate lehnt ab: 
 		return Less("faellt durch den abgelehnten Boden", (double)c.PositionOf(c.mTracked[0]).y, -1.0);
 	})
 
-REGISTER_SAMPLE("Collision", "col_conveyor", "Foerderband ueber die Oberflaechengeschwindigkeit (§11.3)", 240,
+REGISTER_SAMPLE("Collision", "col_conveyor", "Foerderband: statischer Koerper mit Oberflaechengeschwindigkeit (§11.3)", 240,
 	[](SampleContext &c) {
+		gConveyor = ConveyorListener();
+		gConveyor.mVelocity = Vec3(3.0f, 0, 0);
 		c.mSystem.SetContactListener(&gConveyor);
-		c.AddGround(1.0f);
-		BodyCreationSettings s(new BoxShape(Vec3(0.4f, 0.4f, 0.4f)), RVec3(0, 0.4f, 0), Quat::sIdentity(),
-		                       EMotionType::Dynamic, LAYER_MOVING);
-		s.mFriction = 1.0f;
-		c.mTracked.push_back(c.mSystem.CreateAndAddBody(s));
+		// Das Band ist STATISCH — es bewegt sich nie. Nur seine Oberflaeche
+		// "laeuft". Genau das Muster, das man im Spiel mit einer scrollenden
+		// Textur kombiniert.
+		BodyCreationSettings belt(new BoxShape(Vec3(10.0f, 0.5f, 2.0f)), RVec3(0, -0.5f, 0), Quat::sIdentity(),
+		                          EMotionType::Static, LAYER_STATIC);
+		belt.mFriction = 1.0f;
+		gConveyor.mBelt = c.mSystem.CreateAndAddBody(belt, false);
+		for (int i = 0; i < 3; ++i)
+		{
+			BodyCreationSettings box(new BoxShape(Vec3(0.3f, 0.3f, 0.3f)), RVec3(-6.0f + i * 1.5f, 0.3f, 0),
+			                         Quat::sIdentity(), EMotionType::Dynamic, LAYER_MOVING);
+			box.mFriction = 1.0f;
+			box.mAllowSleeping = false;
+			c.mTracked.push_back(c.mSystem.CreateAndAddBody(box));
+		}
 	},
 	[](SampleContext &c) -> std::string {
-		// Vorzeichen: mRelativeLinearSurfaceVelocity gilt fuer das Paar (b1, b2)
-		// in der Reihenfolge, in der die Broadphase es liefert — fuer das Sample
-		// zaehlt der Transport, nicht die Richtung.
-		return Greater("vom Band transportiert", (double)Abs(c.PositionOf(c.mTracked[0]).x), 1.0);
+		// Alle drei Kisten laufen mit Bandgeschwindigkeit nach +x.
+		for (BodyID id : c.mTracked)
+		{
+			std::string e = Near("Transportgeschwindigkeit", (double)c.Get(id)->GetLinearVelocity().x, 3.0, 0.15);
+			if (!e.empty()) return e;
+		}
+		return Greater("Transportweg", (double)c.PositionOf(c.mTracked[0]).x, 1.0);
+	})
+
+REGISTER_SAMPLE("Collision", "col_conveyor_ramp", "Foerderband bergauf: traegt die Last gegen die Schwerkraft", 180,
+	[](SampleContext &c) {
+		gConveyorRamp = ConveyorListener();
+		c.mSystem.SetContactListener(&gConveyorRamp);
+		Quat rot = Quat::sRotation(Vec3::sAxisZ(), 0.3f);        // 17 Grad, +x ist bergauf
+		BodyCreationSettings belt(new BoxShape(Vec3(6.0f, 0.3f, 2.0f)), RVec3(0, 0, 0), rot,
+		                          EMotionType::Static, LAYER_STATIC);
+		belt.mFriction = 1.2f;
+		gConveyorRamp.mBelt = c.mSystem.CreateAndAddBody(belt, false);
+		gConveyorRamp.mVelocity = rot * Vec3(2.5f, 0, 0);         // entlang der Rampe
+		Vec3 up = rot * Vec3::sAxisY();
+		BodyCreationSettings box(new BoxShape(Vec3(0.3f, 0.3f, 0.3f)), RVec3(up * 0.65f), rot,
+		                         EMotionType::Dynamic, LAYER_MOVING);
+		box.mFriction = 1.2f;
+		box.mAllowSleeping = false;
+		c.mTracked.push_back(c.mSystem.CreateAndAddBody(box));
+	},
+	[](SampleContext &c) -> std::string {
+		// Bergauf heisst: die Hoehe muss zunehmen, nicht nur die x-Position.
+		RVec3 p = c.PositionOf(c.mTracked[0]);
+		std::string e = Greater("Hoehengewinn", (double)p.y, 1.2);
+		return e.empty() ? Greater("Weg bergauf", (double)p.x, 1.5) : e;
+	})
+
+REGISTER_SAMPLE("Collision", "col_conveyor_kinematic", "Foerderband als KINEMATISCHER Koerper (Unity-Muster)", 180,
+	[](SampleContext &c) {
+		// Zweiter Weg, ohne Listener: das Band ist kinematisch und bewegt sich
+		// wirklich. Die Reibung nimmt die Last mit — dafuer wandert das Band
+		// davon und muss vom Spiel zurueckgesetzt werden.
+		BodyCreationSettings belt(new BoxShape(Vec3(10.0f, 0.5f, 2.0f)), RVec3(0, -0.5f, 0), Quat::sIdentity(),
+		                          EMotionType::Kinematic, LAYER_MOVING);
+		belt.mFriction = 1.0f;
+		BodyID bid = c.mSystem.CreateAndAddBody(belt);
+		c.mSystem.TryGetBody(bid)->SetLinearVelocity(Vec3(3.0f, 0, 0));
+		BodyCreationSettings box(new BoxShape(Vec3(0.3f, 0.3f, 0.3f)), RVec3(0, 0.3f, 0), Quat::sIdentity(),
+		                         EMotionType::Dynamic, LAYER_MOVING);
+		box.mFriction = 1.0f;
+		box.mAllowSleeping = false;
+		c.mTracked.push_back(c.mSystem.CreateAndAddBody(box));
+		c.mTracked.push_back(bid);
+	},
+	[](SampleContext &c) -> std::string {
+		return Near("Kiste laeuft mit dem Band", (double)c.Get(c.mTracked[0])->GetLinearVelocity().x, 3.0, 0.1);
 	})
 
 REGISTER_SAMPLE("Collision", "col_layer_filter", "Layer-Filter: zwei Gruppen ignorieren einander", 180,

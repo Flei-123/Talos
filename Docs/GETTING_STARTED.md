@@ -88,6 +88,50 @@ int main()
 | `Docs/ABWEICHUNGEN.md` | Jede Abweichung vom Entwurfsdokument, mit Messung |
 | `Docs/RELEASE_NOTES.md` | Stand, was fertig ist und was fehlt |
 
+## Rezept: Förderband
+
+Das Band ist ein **statischer** Körper — es bewegt sich nie, nur seine
+*Oberfläche* läuft. Im Spiel kombiniert man das mit einer scrollenden Textur;
+die Physik kommt aus `ContactSettings::mRelativeLinearSurfaceVelocity` (§11.3).
+
+```cpp
+class ConveyorListener final : public ContactListener
+{
+public:
+    BodyID mBelt;
+    Vec3   mVelocity = Vec3(3.0f, 0, 0);     // Oberflächengeschwindigkeit
+
+    void Apply(const Body &b1, const Body &b2, ContactSettings &s) const
+    {
+        // mRelativeLinearSurfaceVelocity ist die Geschwindigkeit von Körper 2
+        // RELATIV zu Körper 1. Wer von beiden im Rückruf Nummer 1 ist, bestimmt
+        // die Broadphase — also das Vorzeichen hier entscheiden, nicht raten.
+        if (b1.GetID() == mBelt)      s.mRelativeLinearSurfaceVelocity =  mVelocity;
+        else if (b2.GetID() == mBelt) s.mRelativeLinearSurfaceVelocity = -mVelocity;
+    }
+    void OnContactAdded(const Body &b1, const Body &b2, const ContactManifold &, ContactSettings &s) override
+    { Apply(b1, b2, s); }
+    void OnContactPersisted(const Body &b1, const Body &b2, const ContactManifold &, ContactSettings &s) override
+    { Apply(b1, b2, s); }
+};
+```
+
+Gemessen (`talsamples --run col_conveyor`, 4 s): drei Kisten laufen mit
+**2,97–2,99 m/s** bei Sollwert 3,0 — die Differenz ist der Reibungsschlupf beim
+Anlauf. Bergauf (`col_conveyor_ramp`, 17° Neigung, 2,5 m/s) trägt das Band die
+Last **gegen die Schwerkraft**: Höhe 0,85 → 1,73 m bei stabilen 2,43 m/s.
+
+**Wichtig:** Reibung an *beiden* Körpern setzen — ohne Reibung greift die
+Oberflächengeschwindigkeit nicht, weil die Mitnahme über den Reibungsimpuls läuft.
+
+### Alternative: kinematisches Band
+
+`col_conveyor_kinematic` zeigt den anderen Weg (das Unity-Muster): Das Band ist
+**kinematisch** und bewegt sich wirklich, die Reibung nimmt die Last mit — Kiste
+exakt 3,000 m/s. Preis: Das Band wandert davon und muss vom Spiel periodisch
+zurückgesetzt werden. Für ein endloses Band ist die Oberflächengeschwindigkeit
+der sauberere Weg; für eine fahrende Plattform ist der kinematische Körper richtig.
+
 ## Samples als ausführbare Dokumentation
 
 ```bash
