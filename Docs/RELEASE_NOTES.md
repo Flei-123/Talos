@@ -19,13 +19,16 @@ Stand: 31.07.2026. Präfix `tal_`/`TAL_`, Namespace `Talos`.
 | **S17** | 107 Samples + Dokumentation | ✅ jedes Sample headless mit Rollback-Hash |
 | **S18** | Mesh-Aufbereitung (Welding, Degenerate, Winding, Non-Manifold), Konvex-Zerlegung, Asset-Pipeline mit Cache | ✅ kaputtes Künstler-Mesh → benutzbares Shape ohne Handarbeit |
 | **S19** | Validierung mit Fix-Vorschlägen, Preview mit Farbcodierung, Auto-Rebuild | ✅ alle Warnungen aus §14.7 |
+| **S20** | CharacterVirtual: Sweep, Slide, Slope/Step, Ground-Snap, bewegte Plattformen, Push, Character-vs-Character | ✅ Edge-Cases als Tests |
+| **S21** | Fahrzeuge: Suspension per ShapeCast, Reifen-Constraints mit Reibkreis, Relaxation Length, Getriebe/Differential/Anti-Roll | ⚠️ Kern steht, Trägheitstensor und Motorrad offen (A33) |
+| **S22** | Ragdoll: Skeleton, Pose, `Stabilize()`, `DriveToPose`, SkeletonMapper | ✅ |
 
 **Phase C (S8–S12) ist die EDD-Marke „eigenes Spiel möglich".** Sie ist erreicht.
 **Phase E (S18–S19) ist die Marke „benutzbare Bibliothek mit Tooling".** Ebenfalls erreicht.
 
 ## Zahlen
 
-- **116 Unit-Tests**, 0 Fehler — in release, debug, checked, skalar, TSan, ASan
+- **151 Unit-Tests**, 0 Fehler — in release, debug, checked, skalar, TSan, ASan
 - **107 Samples**, 0 Fehler — jedes mit Determinismus- und Rollback-Prüfung
 - **200 Fuzz-Seeds** à 240 Ticks, 0 Invariantenverletzungen
 - Simulation **bit-identisch** über 1–16 Threads und zwischen SSE- und Skalarpfad
@@ -64,7 +67,8 @@ Vollständig mit Messwerten in `Docs/ABWEICHUNGEN.md`.
 
 | Stufe | Inhalt |
 |---|---|
-| S20–S23 | Character-Controller, Fahrzeuge, Ragdolls, Soft Bodies |
+| S21 Rest | Trägheitstensor manuell, Motorrad |
+| S23 | Soft Bodies |
 | S24 | C-API (`TalC/` ist leer) |
 | S25 | Double-Precision-Modus, Härtung nach §13 |
 
