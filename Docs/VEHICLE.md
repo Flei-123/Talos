@@ -52,17 +52,33 @@ Die Federung ist damit **nachrechenbar**, nicht getuned.
    **56 kN ohne Wirkung**. *Normalenrichtung erzwingen, nicht auf ein Vorzeichen
    vertrauen.*
 
+## Auslegung: der gemessene Zielkonflikt
+
+Radpositionen werden im **Shape-Raum** angegeben. Ein `OffsetCenterOfMassShape`
+senkt damit nur den Schwerpunkt und lässt die Aufhängung, wo sie ist:
+
+```cpp
+Ref<Shape> body = new OffsetCenterOfMassShape(Vec3(0, -0.2f, 0), new BoxShape(...));
+```
+
+Vollgas 5 s, dann Vollbremsung:
+
+| COM-Versatz | Endgeschwindigkeit | Bremsweg | Reststand |
+|---|---|---|---|
+| 0,00 m | 44,8 km/h | 52,6 m | 37,4 km/h |
+| **−0,20 m** | 22,1 km/h | **2,0 m** | 0 km/h |
+| −0,35 m | 16,1 km/h | **1,1 m** | 0 km/h |
+
+Tiefer Schwerpunkt = mehr Last vorn (hier nicht angetrieben) = weniger Vortrieb,
+dafür kurzer Bremsweg. Dieser Kompromiss gehört ins Fahrzeug, nicht in die Engine.
+
 ## Offen (A33)
 
-- **Bremsweg**: aus 54 km/h wird das Fahrzeug erst schneller (88 km/h), bevor es
-  steht. Die Bremse wirkt einmal pro Tick auf die Raddrehzahl; der
-  Längs-Constraint zieht sie im Substep wieder hoch. Richtig wäre ein
-  Bremsmoment **im Substep**.
-- **Überschlag**: 12-Grad-Rampe und volle Lenkung aus 50 km/h werfen das
-  Fahrzeug um. §8.5 verlangt **tiefen Schwerpunkt** und **manuell gesetzten
-  Trägheitstensor** — beides fehlt dem Testfahrzeug. Achtung: Ein
-  `OffsetCenterOfMassShape` allein genügt nicht, weil die Radpositionen relativ
-  zum COM angegeben sind und sich mitverschieben.
+- **Trägheitstensor** kommt weiter aus der Kollisionsform. §8.5 verlangt, ihn
+  manuell zu setzen — ohne das überschlägt sich das Fahrzeug an der Rampenkante.
+- **Handbremse** verzögert messbar, blockiert die Hinterräder aber nicht
+  vollständig: das Bremsmoment konkurriert im Substep mit der Rückwirkung des
+  Längs-Constraints.
 - **Motorrad** nicht gebaut. **Kettenfahrzeuge** sind in §8.7 ausdrücklich
   gestrichen, stehen aber in der S21-Zeile — Widerspruch im EDD, hier zugunsten
   von §8.7 entschieden.

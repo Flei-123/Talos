@@ -167,6 +167,12 @@ public:
 	// Antriebsmoment verteilen. Danach löst der normale Solver die Kräfte mit.
 	void PreSimulate(float inDeltaTime, PhysicsSystem &inSystem);
 
+	// §8.5: Der Schwerpunkt gehört tief. Damit das geht, OHNE die Aufhängung zu
+	// verschieben, werden die Radpositionen im SHAPE-Raum angegeben (Ursprung des
+	// Chassis-Shapes), nicht im COM-Raum. Ein OffsetCenterOfMassShape senkt dann
+	// den Schwerpunkt, und die Räder bleiben, wo der Konstrukteur sie hingesetzt hat.
+	RMat44 GetWheelBaseTransform() const;
+
 	// --- Constraint-Interface (läuft im selben Substep wie alles andere)
 	void SetupVelocityConstraint(float inDeltaTime) override;
 	void WarmStartVelocityConstraint(float inWarmStartImpulseRatio) override;
@@ -196,6 +202,10 @@ private:
 	float mShiftTimer = 0.0f;
 	float mAntiRollTorque = 0.0f;
 	float mDeltaTime = 1.0f / 60.0f;
+	// A33: Das Bremsmoment gehoert IN den Substep. Hier steht, was der Fahrer
+	// gerade verlangt; angewendet wird es im Solver, gemeinsam mit dem
+	// Reifen-Constraint.
+	std::vector<float> mBrakeTorque;
 };
 
 } // namespace Talos

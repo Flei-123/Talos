@@ -488,12 +488,31 @@ fehlt, steht hier — nicht in einer Fußnote.
    ohne jede Wirkung**. Jetzt wird die Normale ausdrücklich gegen die Cast-Richtung
    orientiert, statt sich auf ein Vorzeichen zu verlassen.
 
+### Nachgeliefert (Teil 2)
+
+| Punkt | vorher | nachher |
+|---|---|---|
+| **Bremsmoment im Substep** | aus 54 km/h wurde das Fahrzeug erst **schneller (88 km/h)**, Bremsweg **52,6 m**, Restgeschwindigkeit 37 km/h | Bremsweg **1,0 m** aus 16 km/h, Stillstand. Die Bremse wirkt jetzt in **jedem Substep** vor der Reifenrechnung, statt einmal pro Tick — der Längs-Constraint zog sie vorher sofort wieder hoch. |
+| **Tiefer Schwerpunkt** | ein `OffsetCenterOfMassShape` verschob die ganze Aufhängung mit; das Fahrzeug saß schief und beschleunigte nicht mehr | Radpositionen werden jetzt im **Shape-Raum** interpretiert (`GetWheelBaseTransform()`), nicht im COM-Raum. Ein COM-Versatz senkt damit nur den Schwerpunkt. |
+
+**Der Zielkonflikt ist gemessen, nicht behauptet** (Vollgas 5 s, dann Vollbremsung):
+
+| COM-Versatz | Endgeschwindigkeit | Bremsweg | Reststand |
+|---|---|---|---|
+| 0,00 m | 44,8 km/h | 52,6 m | 37,4 km/h |
+| −0,20 m | 22,1 km/h | **2,0 m** | 0 km/h |
+| −0,35 m | 16,1 km/h | **1,1 m** | 0 km/h |
+
+Ein tieferer Schwerpunkt kostet Vortrieb (mehr Last auf den Vorderrädern, die
+hier nicht angetrieben sind) und bringt Bremsleistung. Genau so ein Kompromiss
+gehört in die Fahrzeugauslegung — nicht in die Engine.
+
 ### Offen
 
 | Punkt | Messung | Vermutete Ursache |
 |---|---|---|
-| **Bremsweg** | aus 54 km/h wird das Fahrzeug erst **schneller (88 km/h)**, bevor es nach ~7 s steht | Die Bremse wirkt einmal pro Tick auf die Raddrehzahl, der Längs-Constraint zieht sie im Substep wieder hoch. Richtig wäre ein Bremsmoment **im Substep**, gemeinsam mit dem Reifen-Constraint. |
-| **Überschlag** | 12-Grad-Rampe: fährt hinauf (y 0,96 → 4,12), überschlägt sich an der Kante; volle Lenkung aus 50 km/h → kippt um | §8.5 verlangt **tiefen Schwerpunkt** und **manuell gesetzten Trägheitstensor**. Beides fehlt dem Testfahrzeug. Ein `OffsetCenterOfMassShape` allein reicht nicht: die Radpositionen sind relativ zum COM angegeben und verschieben sich mit. |
+| **Überschlag** | 12-Grad-Rampe: fährt hinauf (y 0,96 → 4,12), überschlägt sich an der Kante | Fehlender **manuell gesetzter Trägheitstensor** (§8.5). Der Tensor kommt weiter aus der Kollisionsform. |
+| **Handbremse** | verzögert das Fahrzeug messbar, aber die Hinterräder blockieren nicht vollständig | Das Bremsmoment konkurriert im selben Substep mit der Rückwirkung des Längs-Constraints auf das Rad. |
 | **Motorrad, Kettenfahrzeug** | nicht gebaut | Kettenfahrzeuge sind in §8.7 ausdrücklich **gestrichen**, stehen aber in der S21-Zeile der Roadmap — Widerspruch im Dokument, hier zugunsten von §8.7 entschieden. |
 
 **Bewertung:** Der Fahrzeugkern steht und ist nachrechenbar. Für ein Spiel fehlt

@@ -32,6 +32,14 @@ VehicleConstraint::VehicleConstraint(Body &inBody, const VehicleSettings &inSett
 	}
 }
 
+RMat44 VehicleConstraint::GetWheelBaseTransform() const
+{
+	// Der Shape-Ursprung, nicht der Massenschwerpunkt: so bleibt die Aufhaengung
+	// an ihrem Platz, auch wenn der Konstrukteur den COM absenkt (§8.5).
+	if (mBody == nullptr) return RMat44::sIdentity();
+	return mBody->GetWorldTransform();
+}
+
 float VehicleConstraint::GetSpeedKmh() const
 {
 	if (mBody == nullptr) return 0.0f;
@@ -54,7 +62,10 @@ float VehicleConstraint::TireForceFactor(float inSlip, float inPeakSlip, float i
 void VehicleConstraint::UpdateSuspension(float inDeltaTime, PhysicsSystem &inSystem)
 {
 	if (mBody == nullptr) return;
-	RMat44 body_transform = mBody->GetCenterOfMassTransform();
+	// A33: Radpositionen im SHAPE-Raum. Sonst verschiebt jeder COM-Versatz die
+	// ganze Aufhaengung mit — gemessen: mit 0,35 m tieferem Schwerpunkt sass das
+	// Fahrzeug schief und beschleunigte nicht mehr.
+	RMat44 body_transform = GetWheelBaseTransform();
 
 	for (Wheel &w : mWheels)
 	{
@@ -203,21 +214,15 @@ void VehicleConstraint::UpdateDrivetrain(float inDeltaTime)
 					w.mAngularVelocity += wheel_torque / (float)driven_count / Max(0.01f, w.mSettings.mInertia) * inDeltaTime;
 	}
 
-	// --- Bremsen
-	for (Wheel &w : mWheels)
-	{
-		float brake = mInput.mBrake * w.mSettings.mMaxBrakeTorque
-		            + mInput.mHandBrake * w.mSettings.mMaxHandBrakeTorque;
-		if (brake <= 0.0f) continue;
-		// Die Bremse wirkt auf die RADDREHZAHL; die Verzoegerung des Fahrzeugs
-		// entsteht daraus ueber den Laengs-Constraint (Rollbedingung). Genau so
-		// blockiert ein Rad auch in echt, und der Reibkreis nimmt dem Reifen
-		// dann die Seitenfuehrung — Handbremse und Uebersteuern fallen von
-		// selbst heraus.
-		float delta = brake / Max(0.01f, w.mSettings.mInertia) * inDeltaTime;
-		if (Abs(w.mAngularVelocity) <= delta) w.mAngularVelocity = 0.0f;
-		else w.mAngularVelocity -= delta * (w.mAngularVelocity > 0.0f ? 1.0f : -1.0f);
-	}
+	// --- Bremsen: nur MERKEN. Angewendet wird das Moment im Solver, in JEDEM
+	// Substep. Vorher stand es hier und wurde einmal pro Tick auf die Raddrehzahl
+	// gerechnet — der Laengs-Constraint zog das Rad im Substep sofort wieder hoch.
+	// Gemessen: Das Fahrzeug wurde beim Bremsen aus 54 km/h erst SCHNELLER
+	// (88 km/h), bevor es nach sieben Sekunden stand (A33).
+	mBrakeTorque.resize(mWheels.size());
+	for (size_t i = 0; i < mWheels.size(); ++i)
+		mBrakeTorque[i] = mInput.mBrake * mWheels[i].mSettings.mMaxBrakeTorque
+		                + mInput.mHandBrake * mWheels[i].mSettings.mMaxHandBrakeTorque;
 
 	// --- Lenkung
 	for (Wheel &w : mWheels)
@@ -241,7 +246,7 @@ void VehicleConstraint::ApplyAntiRollBars()
 		float force = difference * bar.mStiffness;
 		mAntiRollTorque += Abs(force);
 		Vec3 up = mBody->GetRotation() * mSettings.mUp;
-		RMat44 transform = mBody->GetCenterOfMassTransform();
+		RMat44 transform = GetWheelBaseTransform();
 		mBody->AddForce(up * -force, transform * l.mSettings.mPosition);
 		mBody->AddForce(up * force, transform * r.mSettings.mPosition);
 	}
@@ -347,6 +352,17 @@ bool VehicleConstraint::SolveVelocityConstraint(float inDeltaTime, bool inUseBia
 		// mehrfach integriert (gemessen: das Fahrzeug liess sich nicht bremsen,
 		// lenkte nicht und zitterte im Stand). Ein Constraint mit AKKUMULIERTEM,
 		// begrenztem Impuls konvergiert dagegen sauber, genau wie ein Kontakt.
+		// A33: Bremsmoment IM Substep, vor der Reifenrechnung. Damit sieht der
+		// Laengs-Constraint die bereits gebremste Raddrehzahl und uebersetzt sie
+		// in Verzoegerung des Fahrzeugs.
+		size_t wheel_index = (size_t)(&w - &mWheels[0]);
+		if (wheel_index < mBrakeTorque.size() && mBrakeTorque[wheel_index] > 0.0f)
+		{
+			float delta = mBrakeTorque[wheel_index] / Max(0.01f, s.mInertia) * inDeltaTime;
+			if (Abs(w.mAngularVelocity) <= delta) w.mAngularVelocity = 0.0f;
+			else w.mAngularVelocity -= delta * (w.mAngularVelocity > 0.0f ? 1.0f : -1.0f);
+		}
+
 		point_velocity = mp->mLinearVelocity + mp->mAngularVelocity.Cross(r);
 		float v_long = point_velocity.Dot(w.mContactLongitudinal);
 		float v_lat = point_velocity.Dot(w.mContactLateral);
