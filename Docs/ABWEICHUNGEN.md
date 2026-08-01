@@ -453,3 +453,49 @@ einzubinden — „5 MT Integration statt 20+ MT Eigenbau".
 | **Gemessen** | L-Profil (2,448 Volumen): eine einzelne Hülle **+44 %** zu groß (die Innenecke wird zubetoniert), Zerlegung in 2 Hüllen **±0,0 %**. Für diesen Fall reicht der Fallback vollständig. |
 | **Ehrlich dazu** | Der Fallback teilt **achsenparallel nach Dreiecksanzahl**, nicht nach Konkavität. Bei organischen Formen (Fels, Baum, Charakter-Prop) wird er deutlich mehr Hüllen brauchen als CoACD und dünne Features schlechter treffen. Für Kisten, Rohre, L-/T-/U-Profile und alles Gebaute ist er brauchbar. |
 | **Nächster Schritt** | Auf einer Maschine mit Netzzugang CoACD als `Decomposer` anbinden und dieselbe Messreihe fahren — die Zahlen stehen dann direkt nebeneinander. |
+
+---
+
+## A33 — Fahrzeuge: was fährt und was noch nicht **[E, teilweise offen]**
+
+S21 ist die größte Einzelstufe des Plans (45 MT). Was steht, ist belegt; was
+fehlt, steht hier — nicht in einer Fußnote.
+
+### Funktioniert und ist gemessen
+
+| Punkt | Messung |
+|---|---|
+| **Federung** | 1,5-t-Fahrzeug, 1,6 Hz: statische Einfederung **9,3 cm** gegen den Sollwert `g/ω² = 9,7 cm`; Federkraft **3.700 N je Rad**, Summe 14.800 N gegen 14.715 N Gewicht |
+| **Kein Zittern im Stand** (§8.5 ausdrücklich) | max. Restgeschwindigkeit **< 0,35 m/s**, Wanderung < 15 cm in 3 s |
+| Beschleunigen, Getriebe | > 25 km/h, Hochschalten belegt |
+| Lenken | Gierwinkel > 0,5 rad in der Kurve |
+| Handbremse | Hinterräder blockieren, Reifen gleitet |
+| Sperrdifferential | Rad in der Luft blockiert den Vortrieb nicht |
+| Rückwärtsgang | fährt rückwärts, Gang < 0 |
+| Netcode | zweimal derselbe Ablauf → derselbe State-Hash; `SaveState`/`RestoreState` |
+
+### Drei Befunde auf dem Weg dorthin
+
+1. **Soft-Constraint-Formel von Hand nachgebaut** — der Impulsanteil fehlte, das
+   Fahrzeug wurde mit **500 m/s** in die Luft geschossen. Lehre: die vorhandene
+   `SoftParams` benutzen.
+2. **Federung im Relax-Pass** — der Relax-Pass (§2.3 Schritt e) nimmt Bias-Energie
+   zurück. Bei einem Kontakt richtig, bei einer Feder falsch: sie baute ihre eigene
+   Wirkung jeden Substep wieder ab.
+3. **Kontaktnormale zeigte nach unten** — `mPenetrationAxis` kam aus dem ShapeCast
+   umgekehrt zurück; die „Federkraft" drückte das Fahrzeug in die Straße. Alle vier
+   Federn standen auf Anschlag, das Chassis lag auf der Fahrbahn, **56 kN Federkraft
+   ohne jede Wirkung**. Jetzt wird die Normale ausdrücklich gegen die Cast-Richtung
+   orientiert, statt sich auf ein Vorzeichen zu verlassen.
+
+### Offen
+
+| Punkt | Messung | Vermutete Ursache |
+|---|---|---|
+| **Bremsweg** | aus 54 km/h wird das Fahrzeug erst **schneller (88 km/h)**, bevor es nach ~7 s steht | Die Bremse wirkt einmal pro Tick auf die Raddrehzahl, der Längs-Constraint zieht sie im Substep wieder hoch. Richtig wäre ein Bremsmoment **im Substep**, gemeinsam mit dem Reifen-Constraint. |
+| **Überschlag** | 12-Grad-Rampe: fährt hinauf (y 0,96 → 4,12), überschlägt sich an der Kante; volle Lenkung aus 50 km/h → kippt um | §8.5 verlangt **tiefen Schwerpunkt** und **manuell gesetzten Trägheitstensor**. Beides fehlt dem Testfahrzeug. Ein `OffsetCenterOfMassShape` allein reicht nicht: die Radpositionen sind relativ zum COM angegeben und verschieben sich mit. |
+| **Motorrad, Kettenfahrzeug** | nicht gebaut | Kettenfahrzeuge sind in §8.7 ausdrücklich **gestrichen**, stehen aber in der S21-Zeile der Roadmap — Widerspruch im Dokument, hier zugunsten von §8.7 entschieden. |
+
+**Bewertung:** Der Fahrzeugkern steht und ist nachrechenbar. Für ein Spiel fehlt
+die Auslegungsschicht (Schwerpunkt, Trägheitstensor, Bremsmoment im Substep) —
+das ist die zweite Hälfte der 45 MT.
