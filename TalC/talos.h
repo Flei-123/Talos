@@ -168,7 +168,11 @@ typedef struct tal_world_settings {
 	uint32_t num_position_steps;     /* 0 = Voreinstellung der Engine */
 	tal_vec3 gravity;
 	int      collect_contact_events; /* TAL_CONTACTS_*, siehe oben */
-	uint32_t reserved[4];            /* MINOR-Erweiterungen ohne ABI-Bruch */
+	uint32_t num_velocity_steps;     /* 0 = Voreinstellung der Engine (1/Substep).
+	                                    Wer Jolt-artige Festigkeit will: ~10. Ohne
+	                                    diesen Hebel sank eine fallende 1-m-Kiste
+	                                    ~7 cm in den Boden ein (Z5-Folgetest). */
+	uint32_t reserved[3];            /* MINOR-Erweiterungen ohne ABI-Bruch */
 } tal_world_settings;
 
 void tal_world_settings_init(tal_world_settings *out_settings);

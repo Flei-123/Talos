@@ -248,7 +248,21 @@ void BroadPhase::FindCollidingPairs(std::vector<BodyPair> &outPairs) const
 		std::vector<BodyID> hits;
 		mDynamicTree.CollideAABox(box, hits);
 		for (BodyID id : hits)
-			if (b->GetID() < id) outPairs.push_back({ b->GetID(), id });
+		{
+			if (b->GetID() < id) { outPairs.push_back({ b->GetID(), id }); continue; }
+			// Z5-Nachtrag: die ID-Ordnung nimmt an, dass beide Richtungen eines
+			// Paares iteriert werden - ein SCHLAFENDER Koerper wird aber nie
+			// iteriert (oben uebersprungen). Haette der schlafende Koerper die
+			// kleinere ID, ginge das Paar verloren: ein fallender Koerper fiel
+			// durch einen eingeschlafenen Stapel hindurch (gemessen: Kiste aus
+			// 4 m landete IN der ruhenden, beide bei y=0.4999). Also: ist der
+			// getroffene Koerper inaktiv, das Paar trotzdem aufnehmen - ein
+			// aktiver Partner findet es auf seiner Seite selbst, und das
+			// Dedup unten faengt den Doppelten ab.
+			const Body *other = mBodyManager->TryGetBody(id);
+			if (other != nullptr && !other->IsActive() && !other->IsStatic())
+				outPairs.push_back({ id, b->GetID() });
+		}
 
 		hits.clear();
 		mStaticTree.CollideAABox(box, hits);

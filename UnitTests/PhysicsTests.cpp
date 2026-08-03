@@ -100,6 +100,24 @@ TEST_CASE("S4 Solver", "30-Block-Turm steht nach 60 s (3600 Ticks)")
 	std::printf("\n      Spitze bei y=%.4f (soll %.4f) ", (double)top->GetPosition().y, 0.25 + 29 * 0.5);
 }
 
+TEST_CASE("S4 Solver", "Fallender Koerper landet AUF eingeschlafenem (Z5-Regression)")
+{
+	// Der Bug: FindCollidingPairs ueberspringt schlafende Bodies als Quelle und
+	// ordnet Paare per ID — ein spaet erstellter (hohe ID) fallender Koerper
+	// fand das Paar mit einem frueh erstellten (niedrige ID) EINGESCHLAFENEN
+	// Koerper nie und fiel hindurch. Hier muss B auf dem schlafenden A liegen
+	// bleiben (Mitte ~1.5), nicht in ihm (Mitte ~0.5).
+	World w;
+	w.AddGround();
+	BodyID a = w.AddBox(Vec3(0.5f, 0.5f, 0.5f), RVec3(0, 0.5f, 0));
+	BodyID b = w.AddBox(Vec3(0.5f, 0.5f, 0.5f), RVec3(0, 4.0f, 0));
+	w.Step(600);
+	const Body *ba = w.mSystem.TryGetBody(a);
+	const Body *bb = w.mSystem.TryGetBody(b);
+	CHECK_NEAR((float)ba->GetPosition().y, 0.5f, 0.05f);
+	CHECK_NEAR((float)bb->GetPosition().y, 1.5f, 0.05f);
+}
+
 TEST_CASE("S4 Solver", "Massenverhaeltnis 100:1 bleibt stabil")
 {
 	World w;

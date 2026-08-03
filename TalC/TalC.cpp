@@ -310,6 +310,8 @@ tal_world *tal_world_create(const tal_world_settings *in_settings)
 	w->mSystem.SetGravity(V(in_settings->gravity));
 	if (in_settings->num_position_steps > 0)
 		w->mSystem.GetPhysicsSettings().mNumPositionIterations = in_settings->num_position_steps;
+	if (in_settings->num_velocity_steps > 0)
+		w->mSystem.GetPhysicsSettings().mNumVelocityIterations = in_settings->num_velocity_steps;
 	uint temp_bytes = in_settings->temp_allocator_bytes ? in_settings->temp_allocator_bytes : (32u * 1024u * 1024u);
 	w->mTemp.reset(new TempAllocatorImpl(temp_bytes));
 	if (in_settings->num_threads > 0) w->mJobs.reset(new JobSystemThreadPool(in_settings->num_threads));

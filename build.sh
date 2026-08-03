@@ -36,9 +36,20 @@ esac
 [ -n "$TAL_EXTRA" ] && DEFS="$DEFS $TAL_EXTRA"
 
 # TalViewer/Main.cpp ist ein eigenes Programm, nicht Teil der Bibliothek.
-SRC=$(find Tal TalC TalTools TalViewer -name '*.cpp' ! -name 'Main.cpp' | sort)
-# Main.cpp der Werkzeuge werden separat zu eigenen Programmen gelinkt.
-TEST_SRC=$(find UnitTests -name '*.cpp' | sort)
+# TAL_LIB_ONLY=1: nur die statische Bibliothek (Tal + TalC) — der mingw-Cross-
+# Build fuer Daidalos-Windows braucht genau das; UnitTests (sysconf/netdb) und
+# der Viewer sind POSIX-only und wuerden den Cross-Build abbrechen lassen.
+if [ -n "$TAL_LIB_ONLY" ]; then
+  SRC=$(find Tal TalC -name '*.cpp' ! -name 'Main.cpp' ! -name 'Sample.c' | sort)
+  # ConvexHullShape (Tal) benutzt ConvexHullBuilder (TalTools) - ohne ihn
+  # linkt die Bibliothek erst beim ersten Hull-Aufruf des Kunden nicht mehr.
+  SRC="$SRC TalTools/ConvexHullBuilder.cpp"
+  TEST_SRC=""
+else
+  SRC=$(find Tal TalC TalTools TalViewer -name '*.cpp' ! -name 'Main.cpp' | sort)
+  # Main.cpp der Werkzeuge werden separat zu eigenen Programmen gelinkt.
+  TEST_SRC=$(find UnitTests -name '*.cpp' | sort)
+fi
 
 echo "TALOS build: mode=$MODE arch=$ARCH jobs=$JOBS"
 # Modus-/Flag-Wechsel erzwingt vollen Neubau
@@ -78,14 +89,17 @@ FAIL=0
 for p in $PIDS; do wait "$p" || FAIL=1; done
 [ $FAIL -eq 1 ] && { echo "BUILD FEHLGESCHLAGEN"; exit 1; }
 
+if [ -z "$TAL_LIB_ONLY" ]; then
 $CXX $COMMON $ARCH $FLAGS $OBJS -o $OUT/test_talos -pthread
 echo "-> $OUT/test_talos"
+fi
 
 # Samples/Framework/*.cpp und Samples/Samples*.cpp bilden EIN Programm
 # (talsamples) — sie werden zusammengelinkt, nicht je einzeln.
 SAMPLE_SUITE=$(ls Samples/Framework/*.cpp Samples/Samples*.cpp 2>/dev/null | sort)
 
 # Samples + PerformanceTest + Viewer
+if [ -z "$TAL_LIB_ONLY" ]; then
 for s in Samples/Diag*.cpp Samples/Fuzz.cpp Samples/HashProbe.cpp Samples/RecordDemo.cpp PerformanceTest/*.cpp TalViewer/Main.cpp TalTools/Main.cpp; do
   [ -e "$s" ] || continue
   name=$(basename "$s" .cpp)
@@ -95,9 +109,10 @@ for s in Samples/Diag*.cpp Samples/Fuzz.cpp Samples/HashProbe.cpp Samples/Record
   $CXX $COMMON $ARCH $FLAGS $DEFS "$s" $LIB_OBJS -o "$OUT/$name" -pthread
   echo "-> $OUT/$name"
 done
+fi
 
 # Sample-Suite (§18 S17): alle Sample-Dateien + Runner in EIN Binary
-if [ -n "$SAMPLE_SUITE" ]; then
+if [ -z "$TAL_LIB_ONLY" ] && [ -n "$SAMPLE_SUITE" ]; then
   LIB_OBJS=$(echo $OBJS | tr ' ' '\n' | grep -v 'UnitTests_' | tr '\n' ' ')
   $CXX $COMMON $ARCH $FLAGS $DEFS $SAMPLE_SUITE $LIB_OBJS -o "$OUT/talsamples" -pthread
   echo "-> $OUT/talsamples"
@@ -115,7 +130,7 @@ echo "-> $OUT/libtalos.a"
 # §18 S24: Die C-API muss sich mit einem C-COMPILER uebersetzen lassen. Ein
 # C++-Compiler auf talos.h beweist das NICHT — er akzeptiert deutlich mehr.
 # -pedantic ist Absicht: genau daran scheitert C++-Syntax, die sich einschleicht.
-if [ -e TalC/Sample.c ]; then
+if [ -z "$TAL_LIB_ONLY" ] && [ -e TalC/Sample.c ]; then
   CC="${CC:-gcc}"
   LIB_OBJS=$(echo $OBJS | tr ' ' '\n' | grep -v 'UnitTests_' | tr '\n' ' ')
   $CC -std=c11 -Wall -Wextra -pedantic -O2 -c TalC/Sample.c -o $OUT/obj/TalC_Sample.o
