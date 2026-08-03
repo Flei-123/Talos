@@ -259,6 +259,7 @@ void BroadPhase::FindCollidingPairs(std::vector<BodyPair> &outPairs) const
 			// getroffene Koerper inaktiv, das Paar trotzdem aufnehmen - ein
 			// aktiver Partner findet es auf seiner Seite selbst, und das
 			// Dedup unten faengt den Doppelten ab.
+			if (id == b->GetID()) continue;     // ein Koerper kollidiert nicht mit sich selbst
 			const Body *other = mBodyManager->TryGetBody(id);
 			if (other != nullptr && !other->IsActive() && !other->IsStatic())
 				outPairs.push_back({ id, b->GetID() });
