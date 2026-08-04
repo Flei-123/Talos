@@ -5,6 +5,7 @@
 #include "../Tal/Collision/Shape/CompoundShape.h"
 #include "../Tal/Collision/Shape/DecoratedShape.h"
 #include "../Tal/Collision/Shape/MeshShape.h"
+#include "../Tal/Collision/Shape/ConvexHullShape.h"
 
 // ---------------------------------------------------------------- Masse + Steiner
 TEST_CASE("S10 Compound", "Steiner-Kombination gegen analytische Referenz auf 1e-5")
@@ -201,4 +202,41 @@ TEST_CASE("S10 Compound", "Compound faellt und liegt stabil auf dem Boden")
 	CHECK(b->GetLinearVelocity().Length() < 0.05f);
 	std::printf("\n      Hantel liegt bei y=%.4f (soll 0.4), |v|=%.5f ",
 		(double)b->GetPosition().y, (double)b->GetLinearVelocity().Length());
+}
+
+TEST_CASE("S10 Compound", "Stuetzflaechen sind zur Richtung hin gewickelt (A34)")
+{
+	// Stiller Vertrag von GetSupportingFace, auf den sich das Manifold-Clipping
+	// verlaesst: (v1-v0) x (v2-v0) muss IN Richtung inDirection zeigen. Nur dann
+	// ergibt edge x face_normal in CollideConvexVsConvex eine nach AUSSEN zeigende
+	// Seitenebene. CylinderShape und TaperedCylinderShape verletzten ihn (A34) —
+	// das Clipping lieferte ein leeres Polygon und der Kontakt fiel auf einen
+	// einzelnen, pro Frame springenden Punkt zurueck.
+	std::vector<Vec3> hull_pts = { Vec3(-1,-1,-1), Vec3(1,-1,-1), Vec3(1,-1,1), Vec3(-1,-1,1),
+	                               Vec3(-1,1,-1), Vec3(1,1,-1), Vec3(1,1,1), Vec3(-1,1,1) };
+	Result<Ref<ConvexHullShape>> hull = ConvexHullShape::sCreate(hull_pts, 0.05f);
+	REQUIRE(hull.IsValid());
+
+	BoxShape box(Vec3(0.5f, 0.5f, 0.5f), 0.05f);
+	CylinderShape cyl(0.5f, 0.5f, 0.05f);
+	TaperedCylinderShape tcyl(0.5f, 0.2f, 0.5f, 0.05f);
+	const ConvexShape *shapes[] = { &box, &cyl, &tcyl, hull.Get().GetPtr() };
+	const char *names[] = { "Box", "Cylinder", "TaperedCylinder", "ConvexHull" };
+
+	const Vec3 dirs[] = { Vec3(0,1,0), Vec3(0,-1,0), Vec3(1,0,0), Vec3(-1,0,0), Vec3(0,0,1), Vec3(0,0,-1),
+	                      Vec3(0.3f,1,0.2f), Vec3(0.3f,-1,0.2f), Vec3(-0.2f,1,-0.4f), Vec3(0.6f,-1,0.1f) };
+	uint checked = 0;
+	for (uint s = 0; s < 4; ++s)
+		for (const Vec3 &d : dirs)
+		{
+			SupportingFace f;
+			Vec3 dir = d.Normalized();
+			shapes[s]->GetSupportingFace(dir, Vec3(1, 1, 1), f);
+			if (f.mNumVertices < 3) continue;                 // Kante/Punkt: keine Wicklung
+			Vec3 n = (f.mVertices[1] - f.mVertices[0]).Cross(f.mVertices[2] - f.mVertices[0]).Normalized();
+			CHECK_MSG(n.Dot(dir) > 0.0f, names[s]);
+			++checked;
+		}
+	CHECK(checked >= 20);
+	std::printf("\n      %u Stuetzflaechen geprueft ", checked);
 }

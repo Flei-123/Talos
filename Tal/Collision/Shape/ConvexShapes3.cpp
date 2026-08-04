@@ -27,7 +27,7 @@ void CylinderShape::GetSupportingFace(const Vec3 &inDirection, const Vec3 &inSca
 		for (uint i = 0; i < segs; ++i)
 		{
 			float ang = cTwoPi * (float)i / (float)segs;
-			if (d.y < 0.0f) ang = -ang;      // Winding konsistent halten
+			if (d.y > 0.0f) ang = -ang;      // Winding konsistent halten
 			float s, c; SinCos(ang, s, c);
 			outFace.Add(Vec3(mRadius * c * sxz, y, mRadius * s * sxz));
 		}
@@ -192,7 +192,7 @@ void TaperedCylinderShape::GetSupportingFace(const Vec3 &inDirection, const Vec3
 		for (uint i = 0; i < segs; ++i)
 		{
 			float ang = cTwoPi * (float)i / (float)segs;
-			if (!top) ang = -ang;
+			if (top) ang = -ang;
 			float s, c; SinCos(ang, s, c);
 			outFace.Add(Vec3(r * c, y, r * s));
 		}

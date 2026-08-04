@@ -339,6 +339,19 @@ void PhysicsSystem::SolveContact(ContactConstraint &c, float h, bool inUseBias)
 		// Die Rotationen aendern sich waehrend des Geschwindigkeits-Solves NICHT,
 		// deshalb sind r1/r2 in beiden Varianten identisch.
 		const bool jacobi = mSettings.mJacobiManifold && c.mUseJacobi;
+		// Gedaempftes Jacobi (omega = 1/npts): ungedaempftes Jacobi ueberschaetzt den
+		// Gesamtimpuls um bis zu Faktor npts (jeder Punkt rechnet gegen denselben
+		// Zustand, als muesse er allein stoppen) -> der Kontakt bouncte mit e~1.44
+		// (gemessen: Zylinder aus 4 m, -7.7 -> +11.1 m/s, Limit-Cycle weil der
+		// akkumulierte Impuls im naechsten Schritt auf 0 kollabierte).
+		// Reines Gauss-Seidel vermeidet den Overshoot, erzeugt aber bei (nahezu)
+		// symmetrischen Manifolds systematisch UNGLEICHE Punktimpulse -> Netto-
+		// Drehmoment pro Tick (gemessen: Kapsel landet senkrecht auf Zylinder,
+		// Zylinder bekommt w=(-1.0,-0.1,-2.2) rad/s aus dem Nichts).
+		// omega = 1/npts ist der klassisch stabile Dämpfungsfaktor: die Kopplung
+		// ueber ein Manifold ist <= npts, also bleibt die Iteration kontrahierend,
+		// und der Fixpunkt ist derselbe wie bei Gauss-Seidel (LCP).
+		const float omega = jacobi ? 1.0f / (float)c.mNumPoints : 1.0f;
 		Vec3 v1_0 = mp1 ? mp1->mLinearVelocity : Vec3::sZero();
 		Vec3 w1_0 = mp1 ? mp1->mAngularVelocity : Vec3::sZero();
 		Vec3 v2_0 = mp2 ? mp2->mLinearVelocity : Vec3::sZero();
@@ -376,6 +389,7 @@ void PhysicsSystem::SolveContact(ContactConstraint &c, float h, bool inUseBias)
 			}
 			float impulse = -cp.mNormalMass * mass_scale * (vn + bias) - impulse_scale * cp.mNormalImpulse;
 			float new_impulse = Max(cp.mNormalImpulse + impulse, 0.0f);
+			if (jacobi) new_impulse = cp.mNormalImpulse + omega * (new_impulse - cp.mNormalImpulse);
 			applied[i] = new_impulse - cp.mNormalImpulse;
 			cp.mNormalImpulse = new_impulse;
 			total_normal_impulse += new_impulse;

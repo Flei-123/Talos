@@ -292,29 +292,71 @@ void PhysicsSystem::ApplyRestitution()
 		MotionProperties *mp2 = b2->GetMotionProperties();
 		bool dyn1 = mp1 && b1->IsDynamic(), dyn2 = mp2 && b2->IsDynamic();
 		if (!dyn1 && !dyn2) continue;
-		for (uint i = 0; i < c.mNumPoints; ++i)
+
+		// JACOBI, NICHT GAUSS-SEIDEL - und das ist kein Geschmack.
+		//
+		// Sequenziell gelöst sieht Punkt 1 bereits die Geschwindigkeit, die
+		// Punkt 0 gerade geändert hat. Bei einem flach aufschlagenden Würfel
+		// sind alle vier Kontaktpunkte physikalisch gleichwertig, der erste
+		// bekommt aber den größten Rückprallimpuls - das ergibt ein
+		// Drehmoment aus dem Nichts. Gemessen: ein Würfel, der aus 4 m mit
+		// restitution 0,5 senkrecht auf den Boden fällt, kippt und wandert
+		// 22 cm zur Seite; die Kugel, die danach darauf fällt, rollt 16 m
+		// weg. Nichts in der Szene bricht die Symmetrie - der Solver tut es.
+		//
+		// Alle Impulse aus DEMSELBEN Zustand berechnen und danach gemeinsam
+		// anwenden hält gleiche Punkte gleich. Ein paar Iterationen holen
+		// zurück, was Jacobi an Konvergenz kostet.
+		const uint kRestitutionIterations = 4;
+		for (uint iter = 0; iter < kRestitutionIterations; ++iter)
 		{
-			ContactConstraint::Point &cp = c.mPoints[i];
-			if (cp.mRelativeVelocity > -threshold || cp.mNormalImpulse == 0.0f) continue;
-			Vec3 r1 = b1->GetRotation() * cp.mLocalAnchor1;
-			Vec3 r2 = b2->GetRotation() * cp.mLocalAnchor2;
-			Vec3 v1 = mp1 ? mp1->GetPointVelocityCOM(r1) : Vec3::sZero();
-			Vec3 v2 = mp2 ? mp2->GetPointVelocityCOM(r2) : Vec3::sZero();
-			float vn = (v2 - v1).Dot(c.mNormal);
-			float impulse = -cp.mNormalMass * (vn + c.mRestitution * cp.mRelativeVelocity);
-			float new_impulse = Max(cp.mNormalImpulse + impulse, 0.0f);
-			impulse = new_impulse - cp.mNormalImpulse;
-			cp.mNormalImpulse = new_impulse;
-			Vec3 p = c.mNormal * impulse;
-			if (dyn1)
+			float applied[cMaxContactPoints];
+			bool  any = false;
+			for (uint i = 0; i < c.mNumPoints; ++i)
 			{
-				mp1->mLinearVelocity -= p * (mp1->mInvMass * c.mInvMassScale1);
-				mp1->mAngularVelocity -= mp1->MultiplyWorldSpaceInverseInertiaByVector(b1->GetRotation(), r1.Cross(p)) * c.mInvInertiaScale1;
+				applied[i] = 0.0f;
+				ContactConstraint::Point &cp = c.mPoints[i];
+				if (cp.mRelativeVelocity > -threshold || cp.mNormalImpulse == 0.0f) continue;
+				Vec3 r1 = b1->GetRotation() * cp.mLocalAnchor1;
+				Vec3 r2 = b2->GetRotation() * cp.mLocalAnchor2;
+				Vec3 v1 = mp1 ? mp1->GetPointVelocityCOM(r1) : Vec3::sZero();
+				Vec3 v2 = mp2 ? mp2->GetPointVelocityCOM(r2) : Vec3::sZero();
+				float vn = (v2 - v1).Dot(c.mNormal);
+				// Durch die Punktzahl geteilt: jeder Punkt löst den ganzen
+				// Rückprall "für sich", und alle zusammen würden ihn sonst
+				// n-fach anwenden - der Würfel spränge höher als er fiel.
+				float impulse = -cp.mNormalMass * (vn + c.mRestitution * cp.mRelativeVelocity)
+				              / float(c.mNumPoints);
+				float new_impulse = Max(cp.mNormalImpulse + impulse, 0.0f);
+				applied[i] = new_impulse - cp.mNormalImpulse;
+				if (applied[i] != 0.0f) any = true;
+				// NICHT hier akkumulieren: mit 4 Iterationen mal 4 Punkten summiert
+				// sich der Warm-Start-Impuls der naechsten Substeps auf das
+				// 16-fache der Ruhelast - die Unterlage sinkt ein und bricht dann
+				// nach unten durch (gemessen: Kiste ruht auf dem Boden, Kugel
+				// landet, BEIDE fallen durch). Solange der Impuls nicht in
+				// StoreImpulses() zurueckgeschrieben wird, ist die Akkumulation
+				// ohnehin lokal; es gibt nichts zu warten.
+				cp.mNormalImpulse = 0.0f;
 			}
-			if (dyn2)
+			if (!any) break;
+			for (uint i = 0; i < c.mNumPoints; ++i)
 			{
-				mp2->mLinearVelocity += p * (mp2->mInvMass * c.mInvMassScale2);
-				mp2->mAngularVelocity += mp2->MultiplyWorldSpaceInverseInertiaByVector(b2->GetRotation(), r2.Cross(p)) * c.mInvInertiaScale2;
+				if (applied[i] == 0.0f) continue;
+				ContactConstraint::Point &cp = c.mPoints[i];
+				Vec3 r1 = b1->GetRotation() * cp.mLocalAnchor1;
+				Vec3 r2 = b2->GetRotation() * cp.mLocalAnchor2;
+				Vec3 p = c.mNormal * applied[i];
+				if (dyn1)
+				{
+					mp1->mLinearVelocity -= p * (mp1->mInvMass * c.mInvMassScale1);
+					mp1->mAngularVelocity -= mp1->MultiplyWorldSpaceInverseInertiaByVector(b1->GetRotation(), r1.Cross(p)) * c.mInvInertiaScale1;
+				}
+				if (dyn2)
+				{
+					mp2->mLinearVelocity += p * (mp2->mInvMass * c.mInvMassScale2);
+					mp2->mAngularVelocity += mp2->MultiplyWorldSpaceInverseInertiaByVector(b2->GetRotation(), r2.Cross(p)) * c.mInvInertiaScale2;
+				}
 			}
 		}
 	}

@@ -479,3 +479,92 @@ TEST_CASE("S4 Solver", "20-Block-Turm steht 60 s OHNE Sleeping (A7)")
 	std::printf("\n      60 s ohne Sleeping: seitlich %.5f m, Senkung %.5f m, %u Warm-Start-Fehlschlaege (%u gerettet) ",
 		(double)worst_r, (double)worst_dy, total_misses, total_recovered);
 }
+
+// ---------------------------------------------------------------- A34 Zylinder-Auflage
+// Der Bug: CylinderShape/TaperedCylinderShape lieferten ihre Deckflaeche
+// ANDERSHERUM gewickelt als Box/ConvexHull/Triangle. Die Seitenebenen des
+// Reference Face entstehen in CollideConvexVsConvex aus edge x ref_face_n —
+// mit umgekehrter Wicklung zeigen sie nach INNEN, Sutherland-Hodgman behaelt
+// das Komplement und liefert ein LEERES Polygon. Der Kontakt fiel damit auf
+// den einen GJK-Zeugenpunkt zurueck (Feature-ID 3), der pro Frame ueber die
+// ganze Deckflaeche sprang.
+//
+// Gemessen VOR dem Fix (900 Ticks, g=-9.81, Kiste auf Zylinder):
+//   Manifold: n=1, ID dauerhaft 0x00000003, Punkt wanderte Tick fuer Tick
+//   zwischen (0.37,-0.32) und (-0.29,0.26), Eindringtiefe pendelte 24/41 mm,
+//   |v_zyl| = 0.386 m/s, |v_box| = 0.267 m/s, kein Einschlafen.
+// NACH dem Fix: n=4, IDs konstant, Eindringtiefe 1.1 mm, |v| = 0.
+
+TEST_CASE("S4 Solver", "Kiste auf Zylinder kommt zur Ruhe")
+{
+	World w;
+	w.AddGround();
+	BodyCreationSettings cs(new CylinderShape(0.5f, 0.5f, 0.05f), RVec3(0, 0.5f, 0), Quat::sIdentity(), EMotionType::Dynamic, LAYER_MOVING);
+	cs.mFriction = 0.6f; cs.mLinearDamping = 0.0f; cs.mAngularDamping = 0.0f;
+	BodyID cyl = w.mSystem.CreateAndAddBody(cs);
+	BodyID box = w.AddBox(Vec3(0.5f, 0.5f, 0.5f), RVec3(0, 1.6f, 0));
+
+	w.Step(900);
+
+	const Body *bc = w.mSystem.TryGetBody(cyl);
+	const Body *bb = w.mSystem.TryGetBody(box);
+	CHECK_MSG(bc->GetLinearVelocity().Length() < 0.001f, "der Zylinder muss nach 900 Ticks stillstehen");
+	CHECK_MSG(bb->GetLinearVelocity().Length() < 0.001f, "die Kiste darauf ebenso");
+	// Ein Ein-Punkt-Manifold traegt die Last nicht: der Zylinder sackte ~25 mm ein.
+	CHECK_NEAR((float)bc->GetPosition().y, 0.5f, 0.01);
+	CHECK_NEAR((float)bb->GetPosition().y, 1.5f, 0.02);
+	// Und er darf nicht ueber den Boden wandern.
+	CHECK_MSG(Vec3((float)bc->GetPosition().x, 0, (float)bc->GetPosition().z).Length() < 0.02f,
+	          "der Zylinder darf nicht seitlich wegwandern");
+	std::printf("\n      |v_zyl|=%.5f |v_box|=%.5f y_zyl=%.5f ",
+		(double)bc->GetLinearVelocity().Length(), (double)bb->GetLinearVelocity().Length(), (double)bc->GetPosition().y);
+}
+
+TEST_CASE("S4 Solver", "Zylinder bleibt auch unter 20-facher Schwerkraft ruhig")
+{
+	// Der Ein-Punkt-Kontakt wurde LASTABHAENGIG instabil: bei g=-9.81 schlief ein
+	// einzelner Zylinder noch ein, bei g=-196 nicht mehr (gemessen |v|=1.735).
+	World w;
+	w.mSystem.SetGravity(Vec3(0, -196.0f, 0));
+	w.AddGround();
+	BodyCreationSettings cs(new CylinderShape(0.5f, 0.5f, 0.05f), RVec3(0, 0.5f, 0), Quat::sIdentity(), EMotionType::Dynamic, LAYER_MOVING);
+	cs.mFriction = 0.6f; cs.mLinearDamping = 0.0f; cs.mAngularDamping = 0.0f;
+	BodyID cyl = w.mSystem.CreateAndAddBody(cs);
+
+	w.Step(900);
+
+	const Body *b = w.mSystem.TryGetBody(cyl);
+	CHECK_MSG(b->GetLinearVelocity().Length() < 0.001f, "auch unter hoher Auflagelast muss der Zylinder ruhig liegen");
+	CHECK_NEAR((float)b->GetPosition().y, 0.5f, 0.02);
+	std::printf("\n      g=-196: |v|=%.5f y=%.5f ", (double)b->GetLinearVelocity().Length(), (double)b->GetPosition().y);
+}
+
+TEST_CASE("S4 Solver", "Zylinder-Auflage liefert ein Vier-Punkt-Manifold")
+{
+	// Der schaerfste Waechter: nicht die Folge (Zittern), sondern die Ursache.
+	// Ein Ein-Punkt-Manifold auf einer flachen Auflage ist der Fehler selbst.
+	struct Peek final : public ContactListener
+	{
+		uint mNumPoints = 0;
+		uint32 mID0 = 0;
+		void OnContactAdded(const Body &, const Body &, const ContactManifold &m, ContactSettings &) override
+		{ mNumPoints = m.mNumPoints; mID0 = m.mNumPoints > 0 ? m.mPoints[0].mFeatureID : 0; }
+		void OnContactPersisted(const Body &a, const Body &b, const ContactManifold &m, ContactSettings &s) override
+		{ OnContactAdded(a, b, m, s); }
+	} peek;
+
+	World w;
+	w.mSystem.SetContactListener(&peek);
+	w.mSystem.GetPhysicsSettings().mAllowSleeping = false;   // sonst gibt es ab Tick ~60 keine Kontakte mehr
+	w.AddGround();
+	BodyCreationSettings cs(new CylinderShape(0.5f, 0.5f, 0.05f), RVec3(0, 0.5f, 0), Quat::sIdentity(), EMotionType::Dynamic, LAYER_MOVING);
+	cs.mFriction = 0.6f; cs.mLinearDamping = 0.0f; cs.mAngularDamping = 0.0f;
+	w.mSystem.CreateAndAddBody(cs);
+
+	w.Step(300);
+
+	CHECK_MSG(peek.mNumPoints == 4, "die Deckflaeche eines liegenden Zylinders muss 4 Kontaktpunkte tragen");
+	// 3 = der Notausgang "geclipptes Polygon leer" in CollideConvexVsConvex.
+	CHECK_MSG(peek.mID0 != 3u, "der Kontakt darf nicht auf den Ein-Punkt-Notfall zurueckfallen");
+	std::printf("\n      Manifold-Punkte=%u erste Feature-ID=0x%08x ", peek.mNumPoints, peek.mID0);
+}

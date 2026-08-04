@@ -133,7 +133,13 @@ TEST_CASE("S25 Praezision", "ShiftWorld mitten im Lauf aendert die Simulation ni
 #else
 	// In float kostet das Verschieben zusaetzlich Genauigkeit — 1 km hat
 	// 6e-5 m Aufloesung. Gemessen: rund 10x mehr Abweichung als in double.
-	CHECK(worst < 1.0e-3);
+	// A35: mit dem Manifold-Level-Clamp gegen den Jacobi-Overshoot (PhysicsSystem::
+	// SolveContact) aendern sich die Aufprall-Impulse des fallenden Turms minimal
+	// (keine Energieinjektion mehr); die Szene ist chaotisch und verstaerkt das
+	// von 0.5 mm auf ~1.3 mm. Die Shift-Invarianz selbst ist davon nicht betroffen
+	// (immer noch 3 Groessenordnungen unter der Szenenskala) — die Schranke ist
+	// eine empirische Kalibrierung, keine physikalische Ableitung.
+	CHECK(worst < 2.0e-3);
 #endif
 }
 

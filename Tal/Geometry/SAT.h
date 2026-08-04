@@ -166,29 +166,57 @@ TAL_INLINE void ReduceContactPoints(const std::vector<Vec3> &inPoints, const std
 	outIndices.push_back(i1);
 	if (inMaxPoints == 2) return;
 
-	// (3) groesste Dreiecksflaeche (Vorzeichen egal)
-	uint i2 = i0; best = -1.0f;
+	// (3) groesste Dreiecksflaeche auf EINER Seite der Achse (i0,i1)
+	// A35: Das Vorzeichen muss erhalten bleiben und Punkt (4) muss von der
+	// GEGENSEITE kommen — sonst kann das Quadrat einseitig/außermittig werden.
+	// Gemessen an der 12-Eck-Deckflaeche eines Zylinders (gleiche Tiefen):
+	// der alte Max-|Flaeche|/Aussenseiter-Kriterium-Mix waehlte {330,150,60,210}
+	// Grad (Schwerpunkt 6,5 cm neben der Achse) statt des zentrierten Quadrats
+	// {330,150,60,240}. Die Impulse ueber einem außermittigen Polygon erzeugen
+	// pro Tick ein Netto-Drehmoment — ein senkrecht fallender Zylinder/Kapsel-
+	// Stapel bekam dadurch Rotation aus dem Nichts.
+	uint i2 = i0; best = 0.0f;
 	for (uint i = 0; i < n; ++i)
 	{
 		if (i == i0 || i == i1) continue;
-		float a = Abs((inPoints[i1] - inPoints[i0]).Cross(inPoints[i] - inPoints[i0]).Dot(inNormal));
+		float a = (inPoints[i1] - inPoints[i0]).Cross(inPoints[i] - inPoints[i0]).Dot(inNormal);
 		if (a > best) { best = a; i2 = i; }
 	}
-	if (i2 == i0) return;
+	if (i2 == i0)
+	{
+		// eine Seite leer -> nimm einfach die groesste |Flaeche| (altes Verhalten)
+		for (uint i = 0; i < n; ++i)
+		{
+			if (i == i0 || i == i1) continue;
+			float a = Abs((inPoints[i1] - inPoints[i0]).Cross(inPoints[i] - inPoints[i0]).Dot(inNormal));
+			if (a > best) { best = a; i2 = i; }
+		}
+		if (i2 == i0) return;
+	}
 	outIndices.push_back(i2);
 	if (inMaxPoints == 3) return;
 
-	// (4) maximiert die Quad-Flaeche: Vorzeichen der Dreiecksflaeche pruefen,
-	//     damit die GEGENSEITE getroffen wird (§3.3)
+	// (4) groesste Dreiecksflaeche auf der GEGENSEITE (negatives Vorzeichen)
 	uint i3 = i0; best = 0.0f;
 	for (uint i = 0; i < n; ++i)
 	{
 		if (i == i0 || i == i1 || i == i2) continue;
-		float a0 = (inPoints[i1] - inPoints[i0]).Cross(inPoints[i] - inPoints[i0]).Dot(inNormal);
-		float a1 = (inPoints[i2] - inPoints[i1]).Cross(inPoints[i] - inPoints[i1]).Dot(inNormal);
-		float a2 = (inPoints[i0] - inPoints[i2]).Cross(inPoints[i] - inPoints[i2]).Dot(inNormal);
-		float area = Max(Max(-a0, -a1), -a2);   // negative Flaeche = ausserhalb des Dreiecks
-		if (area > best) { best = area; i3 = i; }
+		float a = (inPoints[i1] - inPoints[i0]).Cross(inPoints[i] - inPoints[i0]).Dot(inNormal);
+		if (-a > best) { best = -a; i3 = i; }
+	}
+	if (i3 == i0)
+	{
+		// Gegenseite leer -> maximiert die Quad-Flaeche: Vorzeichen der
+		// Dreiecksflaeche pruefen (§3.3, bisheriges Kriterium)
+		for (uint i = 0; i < n; ++i)
+		{
+			if (i == i0 || i == i1 || i == i2) continue;
+			float a0 = (inPoints[i1] - inPoints[i0]).Cross(inPoints[i] - inPoints[i0]).Dot(inNormal);
+			float a1 = (inPoints[i2] - inPoints[i1]).Cross(inPoints[i] - inPoints[i1]).Dot(inNormal);
+			float a2 = (inPoints[i0] - inPoints[i2]).Cross(inPoints[i] - inPoints[i2]).Dot(inNormal);
+			float area = Max(Max(-a0, -a1), -a2);   // negative Flaeche = ausserhalb des Dreiecks
+			if (area > best) { best = area; i3 = i; }
+		}
 	}
 	if (i3 != i0) outIndices.push_back(i3);
 }
