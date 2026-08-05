@@ -666,6 +666,16 @@ int tal_body_is_valid(const tal_world *in_world, tal_body_id in_body)
 tal_vec3 tal_body_get_position(const tal_world *w, tal_body_id id)
 {
 	const Body *b = GetBody(w, id, "tal_body_get_position");
+	/* Shape-URSPRUNG, nicht Schwerpunkt: genau der Punkt, den
+	   tal_body_set_transform entgegennimmt. Sonst wandert ein Koerper, dessen
+	   Position gelesen und spaeter zurueckgeschrieben wird, bei jeder Runde um
+	   rot*com weiter - bei Compounds sichtbar, bei Kugeln nie. */
+	return b ? C(b->GetShapeOrigin()) : Zero3();
+}
+
+tal_vec3 tal_body_get_com_position(const tal_world *w, tal_body_id id)
+{
+	const Body *b = GetBody(w, id, "tal_body_get_com_position");
 	return b ? C(b->GetPosition()) : Zero3();
 }
 

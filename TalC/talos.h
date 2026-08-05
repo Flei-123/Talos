@@ -296,7 +296,11 @@ void tal_body_destroy(tal_world *in_world, tal_body_id in_body);
 void tal_body_remove(tal_world *in_world, tal_body_id in_body);
 int  tal_body_is_valid(const tal_world *in_world, tal_body_id in_body);
 
+/* Shape-Ursprung - derselbe Punkt, den tal_body_set_transform setzt. */
 tal_vec3 tal_body_get_position(const tal_world *in_world, tal_body_id in_body);
+/* Massenschwerpunkt in Weltkoordinaten. Bei Compound/ConvexHull ein ANDERER
+   Punkt als der Ursprung, bei Kugel/Box derselbe. */
+tal_vec3 tal_body_get_com_position(const tal_world *in_world, tal_body_id in_body);
 tal_quat tal_body_get_rotation(const tal_world *in_world, tal_body_id in_body);
 void tal_body_set_transform(tal_world *in_world, tal_body_id in_body, tal_vec3 in_position,
                             tal_quat in_rotation, int in_activate);

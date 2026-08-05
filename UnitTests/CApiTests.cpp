@@ -7,6 +7,7 @@
 #include "TestWorld.h"
 #include "../TalC/talos.h"
 #include <cstring>
+#include <cmath>
 
 namespace {
 
@@ -48,6 +49,51 @@ tal_body_id AddBox(tal_world *w, tal_vec3 half, tal_vec3 pos, uint32_t motion, u
 } // anonymous
 
 // ================================================================ Version §15.1
+// Position lesen und zurueckschreiben muss ein No-op sein - auch bei einem
+// Compound, dessen Schwerpunkt nicht im Ursprung liegt. Vorher lieferte
+// get_position den Schwerpunkt und set_transform nahm den Ursprung: jede
+// Speichern/Laden-Runde hat den Koerper um rot*com verschoben.
+TEST_CASE("S24 C-API", "Position lesen und zurueckschreiben verschiebt ein Compound nicht")
+{
+	tal_world *w = MakeWorld();
+	CHECK(w != nullptr);
+
+	tal_shape *box = tal_shape_box(v3(0.3f, 0.3f, 0.3f), 0.05f);
+	tal_compound_child kids[3];
+	for (int i = 0; i < 3; ++i) {
+		kids[i].shape = box;
+		kids[i].position = v3((float)i * 0.62f, 0.0f, 0.0f);
+		kids[i].rotation = tal_quat_identity();
+	}
+	tal_shape *comp = tal_shape_compound(kids, 3);
+	CHECK(comp != nullptr);
+	// Der Schwerpunkt liegt NICHT im Ursprung - sonst prueft der Test nichts.
+	CHECK(std::fabs((double)tal_shape_get_center_of_mass(comp).x) > 0.1);
+
+	tal_body_settings bs;
+	tal_body_settings_init(&bs, comp, v3(4.0f, 3.0f, 0.0f), TAL_MOTION_KINEMATIC, 1);
+	tal_body_id id = tal_body_create(w, &bs, 1);
+	CHECK(id != TAL_INVALID_BODY_ID);
+
+	tal_vec3 p0 = tal_body_get_position(w, id);
+	CHECK_NEAR(p0.x, 4.0, 1.0e-4);
+	CHECK_NEAR(p0.y, 3.0, 1.0e-4);
+
+	// dreimal lesen und zurueckschreiben: der Koerper darf nicht wandern
+	for (int i = 0; i < 3; ++i) {
+		tal_vec3 q = tal_body_get_position(w, id);
+		tal_body_set_transform(w, id, q, tal_body_get_rotation(w, id), 0);
+	}
+	CHECK_NEAR(tal_body_get_position(w, id).x, 4.0, 1.0e-4);
+
+	// Der Schwerpunkt bleibt abfragbar, nur unter eigenem Namen.
+	CHECK(std::fabs((double)tal_body_get_com_position(w, id).x - 4.0) > 0.1);
+
+	tal_shape_release(comp);
+	tal_shape_release(box);
+	tal_world_destroy(w);
+}
+
 TEST_CASE("S24 C-API", "Versionspruefung akzeptiert den eigenen Header und lehnt fremde ab")
 {
 	ErrorScope scope;
