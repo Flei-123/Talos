@@ -1,24 +1,25 @@
-Talos
+Talos -- a deterministic physics engine
 Copyright (C) 2026 Justin (Fleitec)
 
-This program is free software: you can redistribute it and/or modify it
-under the terms of the GNU General Public License as published by the Free
-Software Foundation, either version 3 of the License, or (at your option)
-any later version.
+This source code is subject to the terms of the Mozilla Public License,
+version 2.0. If a copy of the MPL was not distributed with this file, you
+can obtain one at https://mozilla.org/MPL/2.0/.
 
-  SPDX-License-Identifier: GPL-3.0-or-later
+  SPDX-License-Identifier: MPL-2.0
 
-ADDITIONAL TERM UNDER SECTION 7(b) OF THE GNU GPL VERSION 3
------------------------------------------------------------
-As permitted by section 7(b) of the GNU General Public License version 3,
-you must preserve the following attribution in all copies, modified
-versions and works based on this program:
+WHAT THIS MEANS IN PLAIN WORDS
+------------------------------
+  * If you CHANGE a file of Talos and pass your version on, you must
+    publish those changed files. Improvements to the engine come back.
+  * If you only USE Talos in your game or product, that product is yours.
+    It may be closed and it may be sold. Nothing rubs off on it.
 
-    "Based on Talos by Justin (Fleitec) -- https://github.com/Flei-123/Talos"
+That is the trade every physics engine has to make -- Jolt, PhysX and
+Bullet are all permissive for the same reason. MPL-2.0 keeps the engine
+itself open without touching what you build with it.
 
-This notice must appear in the program's documentation, in any "about"
-or credits screen if the program has one, and in the source distribution.
-Removing or obscuring it terminates the licence granted to you.
+MPL-2.0 is compatible with the GNU GPL, so Talos may also be used inside
+GPL-licensed programs such as Daidalos.
 
-The full text of the GNU General Public License version 3 is in the file
-LICENSE in this directory.
+A commercial licence, without the obligation to publish changed files, is
+available from the author on request.
