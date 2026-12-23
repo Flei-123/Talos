@@ -41,19 +41,24 @@ using namespace Talos;
 // ================================================================ ABI (§15.1)
 // Diese Zahlen sind ein Versprechen. Sie dürfen sich in einem MINOR-Release
 // NICHT ändern — deshalb stehen sie hier und nicht im Kommentar.
+// Structs that carry pointers have a second promised size for 32-bit
+// WebAssembly, the only 32-bit target.
+#define TAL_ABI_POINTER_SIZE(type, size64, size32) \
+	static_assert(sizeof(type) == (sizeof(void *) == 8 ? (size64) : (size32)), "ABI: " #type)
+
 static_assert(sizeof(tal_vec3) == 12, "ABI: tal_vec3");
 static_assert(sizeof(tal_quat) == 16, "ABI: tal_quat");
 static_assert(sizeof(tal_aabox) == 24, "ABI: tal_aabox");
 static_assert(sizeof(tal_body_id) == 4, "ABI: tal_body_id");
 static_assert(sizeof(tal_contact_event) == 44, "ABI: tal_contact_event");
-static_assert(sizeof(tal_compound_child) == 40, "ABI: tal_compound_child");
+TAL_ABI_POINTER_SIZE(tal_compound_child, 40, 32);
 static_assert(sizeof(tal_spring_settings) == 12, "ABI: tal_spring_settings");
 static_assert(sizeof(tal_ray_hit) == 36, "ABI: tal_ray_hit");
 // Die großen Settings-Structs tragen `reserved[4]`, damit ein MINOR-Release
 // Felder nachreichen kann, ohne die Größe zu ändern.
 static_assert(sizeof(tal_world_settings) == 48, "ABI: tal_world_settings");
 static_assert(sizeof(tal_body_settings) == 160, "ABI: tal_body_settings");
-static_assert(sizeof(tal_character_settings) == 72, "ABI: tal_character_settings");
+TAL_ABI_POINTER_SIZE(tal_character_settings, 72, 64);
 static_assert(sizeof(tal_debug_draw_settings) == 36, "ABI: tal_debug_draw_settings");
 static_assert(sizeof(tal_constraint_settings) == 184, "ABI: tal_constraint_settings");
 static_assert(sizeof(tal_motor_settings) == 44, "ABI: tal_motor_settings");

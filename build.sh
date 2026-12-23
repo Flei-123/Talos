@@ -21,6 +21,13 @@ case "$(uname -m)" in
   aarch64) ARCH="-march=armv8-a" ;;
   *) ARCH="" ;;
 esac
+AR="${AR:-ar}"
+# WebAssembly (CXX=em++, together with TAL_LIB_ONLY=1): no host -march, no
+# -pthread because shared memory would force cross-origin isolation on every page,
+# and no exceptions (TALOS throws none) so hosts built without them can link it.
+case "$(basename "$CXX")" in
+  em++*) ARCH=""; COMMON="${COMMON% -pthread} -fno-exceptions"; AR=emar ;;
+esac
 DEFS="-DTAL_ENABLE_DETERMINISM_LOG -DTAL_PROFILE -DTAL_DEBUG_RENDERER"
 case "$MODE" in
   debug)   FLAGS="-O0 -g -DTAL_ENABLE_ASSERTS" ;;
@@ -124,7 +131,7 @@ fi
 # .cpp nachziehen.
 LIB_OBJS=$(echo $OBJS | tr ' ' '\n' | grep -v 'UnitTests_' | grep -v 'TalC_Sample' | tr '\n' ' ')
 rm -f $OUT/libtalos.a
-ar rcs $OUT/libtalos.a $LIB_OBJS
+"$AR" rcs $OUT/libtalos.a $LIB_OBJS
 echo "-> $OUT/libtalos.a"
 
 # §18 S24: Die C-API muss sich mit einem C-COMPILER uebersetzen lassen. Ein

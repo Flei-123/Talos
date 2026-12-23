@@ -5,3 +5,4 @@ build_*/
 *.log
 build-win/
 build_ci/
+build-wasm/
