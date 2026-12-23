@@ -45,11 +45,15 @@
 	#define TAL_CPU_X64 1
 #elif defined(__aarch64__) || defined(_M_ARM64)
 	#define TAL_CPU_ARM64 1
+#elif defined(__wasm__)
+	// Scalar math path. WebAssembly floats are strict IEEE single/double with no
+	// extended precision, so the reason for refusing 32-bit x86 does not apply.
+	#define TAL_CPU_WASM 1
 #else
 	#error "TALOS: nur 64-bit Targets (§1.3 / §5.1 Nr.3)"
 #endif
 
-#if !defined(__LP64__) && !defined(_WIN64) && !defined(_M_X64) && !defined(__aarch64__)
+#if !defined(__LP64__) && !defined(_WIN64) && !defined(_M_X64) && !defined(__aarch64__) && !defined(__wasm__)
 	#error "TALOS: 32-bit gestrichen — x87-Spilling macht Determinismus unmoeglich (§5.1)"
 #endif
 
