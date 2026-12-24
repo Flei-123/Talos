@@ -13,6 +13,7 @@
 //      sichtbare Struct einfügt, bricht den BUILD und nicht die Anwendung des
 //      Nutzers.
 #include "talos.h"
+#include "TalCInternal.h"
 
 #include "../Tal/Physics/PhysicsSystem.h"
 #include "../Tal/Physics/Constraints/BasicConstraints.h"
@@ -794,6 +795,45 @@ void tal_body_set_friction(tal_world *w, tal_body_id id, float f)
 	Body *b = GetBody(w, id, "tal_body_set_friction");
 	if (b) b->SetFriction(f);
 }
+float tal_body_get_kinetic_friction(const tal_world *w, tal_body_id id)
+{
+	const Body *b = GetBody(w, id, "tal_body_get_kinetic_friction");
+	return b ? b->GetKineticFriction() : 0.0f;
+}
+
+void tal_body_set_kinetic_friction(tal_world *w, tal_body_id id, float f)
+{
+	if (!MutationAllowed(w, "tal_body_set_kinetic_friction")) return;
+	Body *b = GetBody(w, id, "tal_body_set_kinetic_friction");
+	if (b) b->SetKineticFriction(f);
+}
+
+float tal_body_get_rolling_friction(const tal_world *w, tal_body_id id)
+{
+	const Body *b = GetBody(w, id, "tal_body_get_rolling_friction");
+	return b ? b->GetRollingFriction() : 0.0f;
+}
+
+void tal_body_set_rolling_friction(tal_world *w, tal_body_id id, float f)
+{
+	if (!MutationAllowed(w, "tal_body_set_rolling_friction")) return;
+	Body *b = GetBody(w, id, "tal_body_set_rolling_friction");
+	if (b) b->SetRollingFriction(f);
+}
+
+float tal_body_get_tire_grip(const tal_world *w, tal_body_id id)
+{
+	const Body *b = GetBody(w, id, "tal_body_get_tire_grip");
+	return b ? b->GetTireGrip() : 0.0f;
+}
+
+void tal_body_set_tire_grip(tal_world *w, tal_body_id id, float f)
+{
+	if (!MutationAllowed(w, "tal_body_set_tire_grip")) return;
+	Body *b = GetBody(w, id, "tal_body_set_tire_grip");
+	if (b) b->SetTireGrip(f);
+}
+
 float tal_body_get_restitution(const tal_world *w, tal_body_id id)
 {
 	const Body *b = GetBody(w, id, "tal_body_get_restitution");
@@ -1335,3 +1375,12 @@ tal_quat tal_quat_from_axis_angle(tal_vec3 in_axis, float in_angle)
 
 tal_quat tal_quat_multiply(tal_quat a, tal_quat b) { return C(Q(a) * Q(b)); }
 tal_vec3 tal_quat_rotate(tal_quat q, tal_vec3 v) { return C(Q(q).Normalized() * V(v)); }
+
+// Access for the other C API translation units, see TalCInternal.h.
+namespace talc {
+Talos::PhysicsSystem &System(tal_world *inWorld) { return inWorld->mSystem; }
+std::vector<Talos::Ref<Talos::Constraint>> &OwnedConstraints(tal_world *inWorld) { return inWorld->mConstraints; }
+bool CanMutate(tal_world *inWorld, const char *inFunction) { return MutationAllowed(inWorld, inFunction); }
+Talos::Body *FindBody(tal_world *inWorld, tal_body_id inBody, const char *inFunction) { return GetBody(inWorld, inBody, inFunction); }
+void Report(const char *inMessage) { Err("%s", inMessage); }
+} // namespace talc

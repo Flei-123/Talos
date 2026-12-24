@@ -59,7 +59,7 @@ extern "C" {
 /* Vor 1.0 gilt die 0.x-Regel: MINOR darf brechen. tal_init() verlangt deshalb
  * bei MAJOR 0 eine exakte MINOR-Uebereinstimmung. */
 #define TAL_VERSION_MAJOR 0
-#define TAL_VERSION_MINOR 3
+#define TAL_VERSION_MINOR 4
 #define TAL_VERSION_PATCH 0
 #define TAL_MAKE_VERSION(ma, mi, pa) (((uint32_t)(ma) << 16) | ((uint32_t)(mi) << 8) | (uint32_t)(pa))
 #define TAL_VERSION TAL_MAKE_VERSION(TAL_VERSION_MAJOR, TAL_VERSION_MINOR, TAL_VERSION_PATCH)
@@ -320,6 +320,16 @@ uint32_t tal_body_get_motion_type(const tal_world *in_world, tal_body_id in_body
 void tal_body_set_motion_type(tal_world *in_world, tal_body_id in_body, uint32_t in_motion_type, int in_activate);
 float tal_body_get_friction(const tal_world *in_world, tal_body_id in_body);
 void  tal_body_set_friction(tal_world *in_world, tal_body_id in_body, float in_friction);
+/* tal_body_get/set_friction is the static coefficient. The kinetic one follows
+ * it until set (negative = follow again). Rolling friction slows whatever rolls
+ * on or with this body; a contact takes the larger of the two. Tyre grip scales
+ * the force a vehicle wheel can transmit on this body (1 = dry asphalt). */
+float tal_body_get_kinetic_friction(const tal_world *in_world, tal_body_id in_body);
+void  tal_body_set_kinetic_friction(tal_world *in_world, tal_body_id in_body, float in_friction);
+float tal_body_get_rolling_friction(const tal_world *in_world, tal_body_id in_body);
+void  tal_body_set_rolling_friction(tal_world *in_world, tal_body_id in_body, float in_friction);
+float tal_body_get_tire_grip(const tal_world *in_world, tal_body_id in_body);
+void  tal_body_set_tire_grip(tal_world *in_world, tal_body_id in_body, float in_grip);
 float tal_body_get_restitution(const tal_world *in_world, tal_body_id in_body);
 void  tal_body_set_restitution(tal_world *in_world, tal_body_id in_body, float in_restitution);
 uint64_t tal_body_get_user_data(const tal_world *in_world, tal_body_id in_body);
@@ -444,6 +454,79 @@ void tal_character_set_linear_velocity(tal_character *in_character, tal_vec3 in_
 uint32_t tal_character_get_ground_state(const tal_character *in_character);
 tal_vec3 tal_character_get_ground_normal(const tal_character *in_character);
 tal_body_id tal_character_get_ground_body(const tal_character *in_character);
+
+/* ---------------------------------------------------------------- Vehicle §8.5
+ * Wheels stand on whatever a sphere cast finds below them. The vehicle steps
+ * itself inside tal_world_step() and is part of the world state. */
+#define TAL_MAX_WHEELS 16
+#define TAL_MAX_GEARS  8
+typedef struct tal_vehicle tal_vehicle;
+
+typedef struct tal_wheel_settings {
+	tal_vec3 position;               /* suspension mount, chassis shape space */
+	float    radius, width;
+	float    suspension_min_length, suspension_max_length;
+	float    suspension_frequency;   /* Hz */
+	float    suspension_damping;     /* 1 = critical */
+	float    max_steer_angle;        /* radians, 0 = not steered */
+	float    max_brake_torque, max_handbrake_torque;
+	float    peak_friction, slide_friction;
+	float    rolling_resistance;     /* the ground's rolling friction is added */
+	float    inertia;                /* wheel spin inertia, kg m^2 */
+	int      driven;
+} tal_wheel_settings;
+
+typedef struct tal_anti_roll_bar {
+	uint32_t left_wheel, right_wheel;
+	float    stiffness;
+} tal_anti_roll_bar;
+
+typedef struct tal_vehicle_settings {
+	const tal_wheel_settings *wheels;
+	uint32_t num_wheels;
+	const tal_anti_roll_bar *anti_roll_bars;
+	uint32_t num_anti_roll_bars;
+	tal_vec3 forward, up;            /* chassis local */
+	float    max_engine_torque, min_rpm, max_rpm, peak_rpm;
+	float    gear_ratios[TAL_MAX_GEARS];
+	uint32_t num_gears;
+	float    reverse_ratio, differential_ratio;
+	float    shift_up_rpm, shift_down_rpm, shift_time;
+	uint32_t reserved[4];
+} tal_vehicle_settings;
+
+/* forward -1..1 (negative near standstill selects reverse), steer -1..1
+ * (positive rotates the wheels about `up`), brake and handbrake 0..1. */
+typedef struct tal_vehicle_input {
+	float forward, steer, brake, handbrake;
+} tal_vehicle_input;
+
+typedef struct tal_vehicle_state {
+	float    speed;                  /* m/s along forward, signed */
+	float    engine_rpm;
+	int      gear;                   /* <0 reverse */
+	uint32_t num_wheels;
+} tal_vehicle_state;
+
+typedef struct tal_wheel_state {
+	int         contact, sliding;
+	tal_body_id ground;              /* TAL_INVALID_BODY_ID in the air */
+	tal_vec3    center;              /* world */
+	float       suspension_length;
+	float       steer_angle;
+	float       angular_velocity;    /* rad/s */
+	float       rotation_angle;      /* radians, for drawing */
+	float       load;                /* N */
+	float       slip;                /* m/s between tyre and ground, along the wheel */
+} tal_wheel_state;
+
+void tal_wheel_settings_init(tal_wheel_settings *out_settings);
+void tal_vehicle_settings_init(tal_vehicle_settings *out_settings);
+tal_vehicle *tal_vehicle_create(tal_world *in_world, tal_body_id in_chassis, const tal_vehicle_settings *in_settings);
+void tal_vehicle_destroy(tal_world *in_world, tal_vehicle *in_vehicle);
+void tal_vehicle_set_input(tal_vehicle *in_vehicle, const tal_vehicle_input *in_input);
+void tal_vehicle_get_state(const tal_vehicle *in_vehicle, tal_vehicle_state *out_state);
+int  tal_vehicle_get_wheel(const tal_vehicle *in_vehicle, uint32_t in_wheel, tal_wheel_state *out_state);
 
 /* ---------------------------------------------------------------- Soft Body §18 S23 */
 /* fix_mask: Bit0 = Ecke (0,0), Bit1 = Ecke (nx-1,0), Bit2 = ganze Reihe z=0. */

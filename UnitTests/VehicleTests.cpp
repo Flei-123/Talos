@@ -135,20 +135,20 @@ TEST_CASE("S21 Vehicle", "Bremst bis zum Stillstand")
 {
 	Car car;
 	car.Drive(60, VehicleInput());
-	car.Drive(300, Throttle(1.0f));
-	float speed_before = car.Speed();
+	// Three seconds only: the ground plate of this world ends 50 m ahead.
+	car.Drive(180, Throttle(1.0f));
+	float speed_before = car.Speed() / 3.6f;
 	REQUIRE(speed_before > 8.0f);
 
 	VehicleInput brake;
 	brake.mBrake = 1.0f;
-	// Seit das Bremsmoment IM Substep wirkt (A33), bremst das Fahrzeug direkt —
-	// vorher wurde es erst schneller (54 -> 88 km/h), bevor es verzoegerte.
 	RVec3 brake_start = car.Chassis()->GetPosition();
 	car.Drive(180, brake);
 	float distance = (float)(car.Chassis()->GetPosition() - brake_start).Length();
-	CHECK_MSG(Abs((double)car.Speed()) < 5.0, "das Fahrzeug bremst nicht bis zum Stillstand");
-	CHECK_MSG(distance < 10.0f, "der Bremsweg ist zu lang");
-	std::printf("\n      Bremsweg aus %.0f km/h: %.1f m ", (double)speed_before, (double)distance);
+	CHECK_MSG((double)car.Chassis()->GetPosition().y > 0.0, "the car left the ground plate");
+	CHECK_MSG(Abs((double)car.Speed()) < 5.0, "the car does not come to a stop");
+	// v^2 / (2 mu g) with mu = 0.7 as the worst the tyres may do.
+	CHECK_MSG(distance < speed_before * speed_before / (2.0f * 0.7f * 9.81f), "the braking distance is too long");
 }
 
 TEST_CASE("S21 Vehicle", "Lenkt und faehrt eine Kurve")
