@@ -1,0 +1,25 @@
+Talos -- a deterministic physics engine
+Copyright (C) 2026 Justin (Fleitec)
+
+This source code is subject to the terms of the Mozilla Public License,
+version 2.0. If a copy of the MPL was not distributed with this file, you
+can obtain one at https://mozilla.org/MPL/2.0/.
+
+  SPDX-License-Identifier: MPL-2.0
+
+WHAT THIS MEANS IN PLAIN WORDS
+------------------------------
+  * If you CHANGE a file of Talos and pass your version on, you must
+    publish those changed files. Improvements to the engine come back.
+  * If you only USE Talos in your game or product, that product is yours.
+    It may be closed and it may be sold. Nothing rubs off on it.
+
+That is the trade every physics engine has to make -- Jolt, PhysX and
+Bullet are all permissive for the same reason. MPL-2.0 keeps the engine
+itself open without touching what you build with it.
+
+MPL-2.0 is compatible with the GNU GPL, so Talos may also be used inside
+GPL-licensed programs such as Daidalos.
+
+A commercial licence, without the obligation to publish changed files, is
+available from the author on request.

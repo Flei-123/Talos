@@ -3,4 +3,5 @@ build_*/
 *.o
 *.d
 *.log
+build-win/
 build-wasm/
