@@ -258,3 +258,20 @@ TEST_CASE("Vehicle physics", "the same inputs give the same state, also after a 
 	CHECK(tal_world_get_state_hash(a.scene.world) == first);
 	CHECK(a.Speed() == speed);
 }
+
+TEST_CASE("Vehicle physics", "the automatic gearbox shifts up one gear at a time")
+{
+	Car car;
+	tal_vehicle_state state;
+	int gear = 1, skips = 0, drops = 0;
+	for (int i = 0; i < 900; ++i)
+	{
+		car.Drive(1, 1.0f, 0, 0);
+		tal_vehicle_get_state(car.vehicle, &state);
+		if (state.gear > gear + 1) ++skips;
+		if (state.gear < gear) ++drops;
+		gear = state.gear;
+	}
+	CHECK_MSG(drops == 0 && skips == 0, "full throttle on flat ground must never shift back or jump");
+	CHECK_MSG(gear >= 3 && car.Speed() > 30.0f, "the car keeps pulling after the first shift");
+}

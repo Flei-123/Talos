@@ -65,7 +65,9 @@ void VehicleConstraint::UpdateDrivetrain(float inDeltaTime)
 	if (driven_count > 0) driven_speed /= (float)driven_count;
 
 	const EngineSettings &engine = mSettings.mEngine;
-	if (Abs(ratio) > 1.0e-3f && mShiftTimer <= 0.0f) mEngineAngularVelocity = driven_speed * ratio;
+	// Follow the wheels during a shift too: the next gear decision must not be
+	// made on the revs of the gear that was just left.
+	if (Abs(ratio) > 1.0e-3f) mEngineAngularVelocity = driven_speed * ratio;
 	float raw_rpm = Abs(mEngineAngularVelocity) * 60.0f / cRadiansPerRevolution;
 	mEngineRPM = Clamp(raw_rpm, engine.mMinRPM, engine.mMaxRPM);
 
