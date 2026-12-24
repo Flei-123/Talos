@@ -164,7 +164,10 @@ public:
 				++mNumPoints;
 			}
 			uint32 set = 0;
-			Vec3 new_v = ClosestPoint::GetClosestPointOnSimplex(mY, mNumPoints, set);
+			// In double: a cast against a large shape has a huge simplex.
+			PreciseVec3 simplex[4];
+			for (uint i = 0; i < mNumPoints; ++i) simplex[i] = PreciseVec3(mY[i]);
+			Vec3 new_v = ClosestPoint::GetClosestPointOnSimplex(simplex, mNumPoints, set).ToVec3();
 			ReduceSimplex(set);
 			if (mNumPoints == 4 || new_v.LengthSq() <= tol_sq)
 			{

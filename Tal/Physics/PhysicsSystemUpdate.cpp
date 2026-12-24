@@ -245,6 +245,10 @@ void PhysicsSystem::RunColors(JobSystem *inJobSystem, const std::function<void(u
 
 void PhysicsSystem::WarmStartContacts(JobSystem *inJobSystem)
 {
+	// Rolling and spin friction are limited per substep by that substep's normal
+	// impulse. Carrying the accumulated value over pinned it at the limit, and
+	// from the second substep on nothing was applied at all.
+	for (ContactConstraint &c : mContactConstraints) c.mRollingImpulse = c.mSpinImpulse = 0.0f;
 	if (!mSettings.mUseWarmStarting) return;
 	RunColors(inJobSystem, [this](uint32 item)
 	{
@@ -317,8 +321,7 @@ void PhysicsSystem::ApplyRestitution()
 				applied[i] = 0.0f;
 				ContactConstraint::Point &cp = c.mPoints[i];
 				if (cp.mRelativeVelocity > -threshold || cp.mNormalImpulse == 0.0f) continue;
-				Vec3 r1 = b1->GetRotation() * cp.mLocalAnchor1;
-				Vec3 r2 = b2->GetRotation() * cp.mLocalAnchor2;
+				Vec3 r1 = cp.mArm1, r2 = cp.mArm2;
 				Vec3 v1 = mp1 ? mp1->GetPointVelocityCOM(r1) : Vec3::sZero();
 				Vec3 v2 = mp2 ? mp2->GetPointVelocityCOM(r2) : Vec3::sZero();
 				float vn = (v2 - v1).Dot(c.mNormal);
@@ -344,8 +347,7 @@ void PhysicsSystem::ApplyRestitution()
 			{
 				if (applied[i] == 0.0f) continue;
 				ContactConstraint::Point &cp = c.mPoints[i];
-				Vec3 r1 = b1->GetRotation() * cp.mLocalAnchor1;
-				Vec3 r2 = b2->GetRotation() * cp.mLocalAnchor2;
+				Vec3 r1 = cp.mArm1, r2 = cp.mArm2;
 				Vec3 p = c.mNormal * applied[i];
 				if (dyn1)
 				{
@@ -390,8 +392,6 @@ void PhysicsSystem::StoreImpulses()
 			cache.mFrictionAnchor2[i] = c.mPoints[i].mFrictionAnchor2;
 			cache.mHasFrictionAnchor[i] = c.mPoints[i].mHasFrictionAnchor ? 1 : 0;
 		}
-		cache.mRollingImpulse = c.mRollingImpulse;
-		cache.mSpinImpulse = c.mSpinImpulse;
 		cache.mSliding = c.mSliding;
 	}
 }
@@ -419,8 +419,7 @@ void PhysicsSystem::UpdateFrictionState()
 		float vt_max = 0.0f;
 		for (uint i = 0; i < c.mNumPoints; ++i)
 		{
-			Vec3 r1 = b1->GetRotation() * c.mPoints[i].mLocalAnchor1;
-			Vec3 r2 = b2->GetRotation() * c.mPoints[i].mLocalAnchor2;
+			Vec3 r1 = c.mPoints[i].mArm1, r2 = c.mPoints[i].mArm2;
 			Vec3 v1 = mp1 ? mp1->mPrevLinearVelocity + mp1->mPrevAngularVelocity.Cross(r1) : Vec3::sZero();
 			Vec3 v2 = mp2 ? mp2->mPrevLinearVelocity + mp2->mPrevAngularVelocity.Cross(r2) : Vec3::sZero();
 			Vec3 vrel = v2 - v1 - c.mSurfaceVelocity;
@@ -599,8 +598,6 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 				cache.mAge = it->mAge + 1;
 				cache.mSliding = it->mSliding;
 				c.mSliding = it->mSliding;
-				c.mRollingImpulse = it->mRollingImpulse;
-				c.mSpinImpulse = it->mSpinImpulse;
 				// Warm Starting ueber Feature-IDs, NICHT ueber Punktpositionen (§3.3)
 				uint32 used_prev = 0;                    // welche Vortick-Punkte schon vergeben sind
 				for (uint i = 0; i < c.mNumPoints; ++i)
@@ -796,6 +793,7 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 		// 5. Substep-Schleife (§2.3)
 		uint num_sub = Max<uint>(1, mSettings.mNumSubSteps);
 		float h = step_dt / (float)num_sub;
+		mSolvedConstraints.clear();
 		for (Ref<Constraint> &c : mConstraints)
 		{
 			Body *cb1, *cb2; c->GetBodies(cb1, cb2);
@@ -807,6 +805,7 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 				c->SetSolverSoftness(Min(mSettings.mJointHertz, 0.25f / Max(h, 1.0e-6f)), mSettings.mJointDampingRatio);
 				c->SetRecalcEffectiveMass(mSettings.mRecalcJointEffectiveMass);
 				c->SetupVelocityConstraint(h);
+				mSolvedConstraints.push_back(c.GetPtr());
 			}
 		}
 		auto clamp_all = [this]() {
@@ -821,6 +820,7 @@ uint32 PhysicsSystem::Update(float inDeltaTime, uint inCollisionSteps, TempAlloc
 		{
 			IntegrateVelocities(h);                                   // a
 			WarmStartContacts(inJobSystem);                           // b
+			for (Constraint *c : mSolvedConstraints) c->BeginSubstep();
 			for (uint it = 0; it < mSettings.mNumVelocityIterations; ++it)
 				SolveVelocitySubstep(h, true, inJobSystem);            // c  useBias = true
 			// §11.1: Der Clamp in (a) begrenzt nur, was VOR dem Solver da war. Ohne

@@ -67,7 +67,6 @@ void PhysicsSystem::SaveState(StreamOut &inStream) const
 			// immer wahrscheinlicher, dass mindestens ein Kontakt sie braucht.
 			inStream.Write(c.mLocalPoint1[i]);
 		}
-		inStream.Write(c.mRollingImpulse); inStream.Write(c.mSpinImpulse);
 		uint8 sliding = c.mSliding ? 1 : 0;
 		inStream.Write(sliding);           // §4.3 Regel F2
 		inStream.Write(c.mAge);
@@ -178,8 +177,6 @@ bool PhysicsSystem::RestoreState(StreamIn &inStream)
 			c.mHasFrictionAnchor[j] = inStream.Read<uint8>();
 			inStream.Read(c.mLocalPoint1[j]);        // A31
 		}
-		c.mRollingImpulse = inStream.Read<float>();
-		c.mSpinImpulse = inStream.Read<float>();
 		c.mSliding = inStream.Read<uint8>() != 0;
 		c.mAge = inStream.Read<uint32>();
 		mContactCache.push_back(c);

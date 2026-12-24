@@ -85,8 +85,17 @@ public:
 	bool GetAllowSleeping() const { return (mFlags & cAllowSleeping) != 0; }
 	void SetAllowSleeping(bool inV) { if (inV) mFlags |= cAllowSleeping; else mFlags &= (uint8)~cAllowSleeping; }
 
+	// Coefficients for contacts between bodies that carry no PhysicsMaterial.
+	// GetFriction() is the static one; a negative kinetic value means "same".
 	float GetFriction() const { return mFriction; }
 	void  SetFriction(float inV) { mFriction = inV; }
+	float GetKineticFriction() const { return mKineticFriction < 0.0f ? mFriction : mKineticFriction; }
+	void  SetKineticFriction(float inV) { mKineticFriction = inV; }
+	float GetRollingFriction() const { return mRollingFriction; }
+	void  SetRollingFriction(float inV) { mRollingFriction = inV; }
+	// Factor on the force a vehicle tyre can transmit on this body (1 = dry asphalt).
+	float GetTireGrip() const { return mTireGrip; }
+	void  SetTireGrip(float inV) { mTireGrip = inV; }
 	float GetRestitution() const { return mRestitution; }
 	void  SetRestitution(float inV) { mRestitution = inV; }
 	uint64 GetUserData() const { return mUserData; }
@@ -153,6 +162,9 @@ public:
 	Vec3             mScale = Vec3::sOne();
 	uint64           mUserData = 0;
 	float            mFriction = 0.6f;
+	float            mKineticFriction = -1.0f;
+	float            mRollingFriction = 0.0f;
+	float            mTireGrip = 1.0f;
 	float            mRestitution = 0.0f;
 	BodyID           mID;
 	ObjectLayer      mObjectLayer = 0;

@@ -49,6 +49,9 @@ public:
 
 	// --- Solver-Interface. Regel A1 (§8.3): Kontakte UND Gelenke im selben Substep.
 	virtual void SetupVelocityConstraint(float inDeltaTime) = 0;
+	// Runs exactly once per substep, before the velocity iterations. Forces that
+	// must not depend on the iteration count (springs, drive torque) belong here.
+	virtual void BeginSubstep() {}
 	virtual void WarmStartVelocityConstraint(float inWarmStartImpulseRatio) = 0;
 	virtual bool SolveVelocityConstraint(float inDeltaTime, bool inUseBias) = 0;
 	virtual bool SolvePositionConstraint(float inDeltaTime, float inBaumgarte) { return false; }

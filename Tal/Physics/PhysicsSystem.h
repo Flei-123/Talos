@@ -89,8 +89,6 @@ struct CachedContact
 	float  mNormalImpulse[cMaxContactPoints] = { 0,0,0,0 };
 	float  mTangent1Impulse[cMaxContactPoints] = { 0,0,0,0 };
 	float  mTangent2Impulse[cMaxContactPoints] = { 0,0,0,0 };
-	float  mRollingImpulse = 0.0f;
-	float  mSpinImpulse = 0.0f;
 	// §13.8: Reibungs-ANKERPUNKTE statt reiner Geschwindigkeitsreibung.
 	// Ohne sie driftet ein hoher Stapel tangential weg ("Kartenhaus").
 	// §3.3 Rueckfall-Zuordnung: lokale Lage jedes Punktes am VORTICK. Wird nur
@@ -127,6 +125,7 @@ struct ContactConstraint
 	uint32 mNumPoints = 0;
 	uint32 mColor = cInvalidIndex;
 	float  mContactRadius = 0.0f;
+	float  mRollingRadius = 0.0f;
 	float  mRollingMass = 0.0f, mSpinMass = 0.0f;
 	float  mRollingImpulse = 0.0f, mSpinImpulse = 0.0f;
 
@@ -134,6 +133,9 @@ struct ContactConstraint
 	{
 		float  mPositionImpulse = 0.0f;        // NGS-Pseudo-Impuls
 		Vec3   mLocalAnchor1, mLocalAnchor2;   // im jeweiligen Body-Frame, relativ zum COM
+		// World lever arms at detection time. The solver pushes along these for the
+		// whole step: a rolling body's material anchor turns away from the contact.
+		Vec3   mArm1, mArm2;
 		float  mNormalMass = 0.0f, mTangentMass1 = 0.0f, mTangentMass2 = 0.0f;
 		float  mNormalImpulse = 0.0f, mTangentImpulse1 = 0.0f, mTangentImpulse2 = 0.0f;
 		Vec3   mFrictionAnchor1, mFrictionAnchor2;   // §13.8, im jeweiligen Body-Frame
@@ -189,6 +191,11 @@ public:
 	const PhysicsSettings &GetPhysicsSettings() const { return mSettings; }
 	void SetContactListener(ContactListener *inListener) { mContactListener = inListener; }
 	void AddStepListener(StepListener *inListener) { mStepListeners.push_back(inListener); }
+	void RemoveStepListener(StepListener *inListener)
+	{
+		for (size_t i = 0; i < mStepListeners.size(); ++i)
+			if (mStepListeners[i] == inListener) { mStepListeners.erase(mStepListeners.begin() + i); return; }
+	}
 	void SetMaterialPairTable(const MaterialPairTable *inTable) { mMaterialPairs = inTable; }
 	uint32 GetTick() const { return mTick; }
 
@@ -330,6 +337,7 @@ private:
 	ContactListener               *mContactListener = nullptr;
 	const MaterialPairTable       *mMaterialPairs = nullptr;
 	std::vector<StepListener *>    mStepListeners;
+	std::vector<Constraint *>      mSolvedConstraints;   // scratch list of one step
 
 	std::vector<BroadPhase::BodyPair>  mBodyPairs;
 	std::vector<ContactManifold>       mManifolds;

@@ -166,9 +166,11 @@ void PhysicsSystem::PrepareContactConstraint(ContactConstraint &c, const Contact
 	// Body-Reibung als Standard, wenn beide Materialien Default sind
 	if (mat1 == PhysicsMaterial::sDefault() && mat2 == PhysicsMaterial::sDefault())
 	{
-		float mu = Sqrt(b1->GetFriction() * b2->GetFriction());
-		fp.mStaticFriction = mu;
-		fp.mKineticFriction = mu;
+		fp.mStaticFriction = Sqrt(b1->GetFriction() * b2->GetFriction());
+		fp.mKineticFriction = Sqrt(b1->GetKineticFriction() * b2->GetKineticFriction());
+		// Max, not the geometric mean: a ball that loses energy rolling must do so
+		// on a floor that was never given a rolling coefficient, and vice versa.
+		fp.mRollingFriction = Max(b1->GetRollingFriction(), b2->GetRollingFriction());
 	}
 	// A29: Beim ZWEITEN Aufruf (nach dem Listener) duerfen die vom Spiel
 	// gesetzten Werte nicht wieder ueberschrieben werden.
@@ -204,6 +206,8 @@ void PhysicsSystem::PrepareContactConstraint(ContactConstraint &c, const Contact
 		Vec3 r2 = mid - com2;
 		cp.mLocalAnchor1 = b1->GetRotation().InverseRotate(r1);
 		cp.mLocalAnchor2 = b2->GetRotation().InverseRotate(r2);
+		cp.mArm1 = r1;
+		cp.mArm2 = r2;
 		cp.mSeparation = p.mSeparation;      // Basis-Separation (Box2D: adjustedSeparation)
 		cp.mFrictionAnchor1 = cp.mLocalAnchor1;
 		cp.mFrictionAnchor2 = cp.mLocalAnchor2;
@@ -230,6 +234,14 @@ void PhysicsSystem::PrepareContactConstraint(ContactConstraint &c, const Contact
 		Vec3 v1 = mp1 ? mp1->GetPointVelocityCOM(r1) : Vec3::sZero();
 		Vec3 v2 = mp2 ? mp2->GetPointVelocityCOM(r2) : Vec3::sZero();
 		cp.mRelativeVelocity = (v2 - v1).Dot(c.mNormal);
+
+		// Rolling resistance acts at the lever arm of whatever rolls: the distance
+		// from the centre of mass down to the contact. The inner radius of the pair
+		// would be the thickness of a thin floor slab instead.
+		float lever = c.mRollingRadius;
+		if (b1->IsDynamic()) lever = i == 0 ? Abs(r1.Dot(c.mNormal)) : Min(lever, Abs(r1.Dot(c.mNormal)));
+		if (b2->IsDynamic()) lever = i == 0 && !b1->IsDynamic() ? Abs(r2.Dot(c.mNormal)) : Min(lever, Abs(r2.Dot(c.mNormal)));
+		c.mRollingRadius = lever;
 	}
 
 	// Roll- und Bohrreibung (§4.4)
@@ -253,8 +265,7 @@ void PhysicsSystem::WarmStartContact(ContactConstraint &c)
 	for (uint i = 0; i < c.mNumPoints; ++i)
 	{
 		ContactConstraint::Point &cp = c.mPoints[i];
-		Vec3 r1 = b1->GetRotation() * cp.mLocalAnchor1;
-		Vec3 r2 = b2->GetRotation() * cp.mLocalAnchor2;
+		Vec3 r1 = cp.mArm1, r2 = cp.mArm2;
 		Vec3 impulse = c.mNormal * cp.mNormalImpulse + c.mTangent1 * cp.mTangentImpulse1 + c.mTangent2 * cp.mTangentImpulse2;
 		if (mp1 && b1->IsDynamic())
 		{
@@ -361,10 +372,11 @@ void PhysicsSystem::SolveContact(ContactConstraint &c, float h, bool inUseBias)
 		for (uint i = 0; i < c.mNumPoints; ++i)
 		{
 			ContactConstraint::Point &cp = c.mPoints[i];
-			Vec3 r1 = b1->GetRotation() * cp.mLocalAnchor1;
-			Vec3 r2 = b2->GetRotation() * cp.mLocalAnchor2;
+			Vec3 r1 = cp.mArm1, r2 = cp.mArm2;
 			r1s[i] = r1; r2s[i] = r2;
-			float s = cp.mSeparation + ((com2 + r2) - (com1 + r1)).Dot(c.mNormal);
+			Vec3 a1 = b1->GetRotation() * cp.mLocalAnchor1;
+			Vec3 a2 = b2->GetRotation() * cp.mLocalAnchor2;
+			float s = cp.mSeparation + ((com2 + a2) - (com1 + a1)).Dot(c.mNormal);
 
 			float bias = 0.0f, mass_scale = 1.0f, impulse_scale = 0.0f;
 			if (s > 0.0f)
@@ -423,8 +435,8 @@ void PhysicsSystem::SolveContact(ContactConstraint &c, float h, bool inUseBias)
 		Vec3 rc1 = Vec3::sZero(), rc2 = Vec3::sZero();
 		for (uint i = 0; i < c.mNumPoints; ++i)
 		{
-			rc1 += b1->GetRotation() * c.mPoints[i].mLocalAnchor1;
-			rc2 += b2->GetRotation() * c.mPoints[i].mLocalAnchor2;
+			rc1 += c.mPoints[i].mArm1;
+			rc2 += c.mPoints[i].mArm2;
 		}
 		float inv_n = 1.0f / (float)c.mNumPoints;
 		rc1 *= inv_n; rc2 *= inv_n;
@@ -441,8 +453,7 @@ void PhysicsSystem::SolveContact(ContactConstraint &c, float h, bool inUseBias)
 	for (uint i = 0; i < c.mNumPoints; ++i)
 	{
 		ContactConstraint::Point &cp = c.mPoints[i];
-		Vec3 r1 = b1->GetRotation() * cp.mLocalAnchor1;
-		Vec3 r2 = b2->GetRotation() * cp.mLocalAnchor2;
+		Vec3 r1 = cp.mArm1, r2 = cp.mArm2;
 		fr1s[i] = r1; fr2s[i] = r2;
 		Vec3 v1, v2;
 		if (jac_f) { v1 = fv1_0 + fw1_0.Cross(r1); v2 = fv2_0 + fw2_0.Cross(r2); }
@@ -507,7 +518,8 @@ void PhysicsSystem::SolveContact(ContactConstraint &c, float h, bool inUseBias)
 		// weiter "gedehnt" werden -> auf den aktuellen Punkt zuruecksetzen.
 		if (mSettings.mUseFrictionAnchors && (!cp.mHasFrictionAnchor || saturated))
 		{
-			Vec3 mid = (com1 + r1 + com2 + r2) * 0.5f;
+			Vec3 mid = (com1 + b1->GetRotation() * cp.mLocalAnchor1
+			            + com2 + b2->GetRotation() * cp.mLocalAnchor2) * 0.5f;
 			cp.mFrictionAnchor1 = b1->GetRotation().InverseRotate(mid - com1);
 			cp.mFrictionAnchor2 = b2->GetRotation().InverseRotate(mid - com2);
 			cp.mHasFrictionAnchor = true;
@@ -521,7 +533,9 @@ void PhysicsSystem::SolveContact(ContactConstraint &c, float h, bool inUseBias)
 			if (fimp[i] != Vec3::sZero()) ApplyImpulse(fimp[i], fr1s[i], fr2s[i]);
 
 	// --- Bohrreibung um die Kontaktnormale (§4.4)
-	if (mSettings.mUseSpinFriction && c.mFriction.mSpinFriction > 0.0f && total_normal_impulse > 0.0f)
+	// Both torques also run without a normal force: the clamp then takes back
+	// what an earlier pass of this substep applied.
+	if (mSettings.mUseSpinFriction && c.mFriction.mSpinFriction > 0.0f)
 	{
 		Vec3 w1 = mp1 ? mp1->mAngularVelocity : Vec3::sZero();
 		Vec3 w2 = mp2 ? mp2->mAngularVelocity : Vec3::sZero();
@@ -536,7 +550,7 @@ void PhysicsSystem::SolveContact(ContactConstraint &c, float h, bool inUseBias)
 		if (dyn2) mp2->mAngularVelocity += mp2->MultiplyWorldSpaceInverseInertiaByVector(b2->GetRotation(), ang) * c.mInvInertiaScale2;
 	}
 	// --- Rollreibung: Widerstandsmoment, NICHT globales Damping (§4.4)
-	if (mSettings.mUseRollingFriction && c.mFriction.mRollingFriction > 0.0f && total_normal_impulse > 0.0f)
+	if (mSettings.mUseRollingFriction && c.mFriction.mRollingFriction > 0.0f)
 	{
 		Vec3 w1 = mp1 ? mp1->mAngularVelocity : Vec3::sZero();
 		Vec3 w2 = mp2 ? mp2->mAngularVelocity : Vec3::sZero();
@@ -546,7 +560,7 @@ void PhysicsSystem::SolveContact(ContactConstraint &c, float h, bool inUseBias)
 		if (len > 1.0e-8f)
 		{
 			float imp = -c.mRollingMass * len;
-			float max_roll = c.mFriction.mRollingFriction * total_normal_impulse * Max(c.mContactRadius, slop);
+			float max_roll = c.mFriction.mRollingFriction * total_normal_impulse * Max(c.mRollingRadius, slop);
 			float new_imp = Clamp(c.mRollingImpulse + imp, -max_roll, max_roll);
 			imp = new_imp - c.mRollingImpulse;
 			c.mRollingImpulse = new_imp;
