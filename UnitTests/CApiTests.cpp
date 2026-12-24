@@ -105,7 +105,7 @@ TEST_CASE("S24 C-API", "Versionspruefung akzeptiert den eigenen Header und lehnt
 	CHECK(tal_init(TAL_MAKE_VERSION(TAL_VERSION_MAJOR, TAL_VERSION_MINOR + 1, 0)) == 0);
 	CHECK(gErrors == 2);
 	CHECK(tal_init(TAL_VERSION) == 1);
-	CHECK(std::strcmp(tal_get_version_string(), "0.3.0") == 0);
+	CHECK(std::strcmp(tal_get_version_string(), "0.4.0") == 0);
 }
 
 // ================================================================ Determinismus-Parität
