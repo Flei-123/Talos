@@ -4,6 +4,7 @@
 // State-Hash": eine Bindung, die dieselbe Szene anders simuliert als der Kern,
 // ist schlimmer als gar keine Bindung — der Fehler taucht dann erst beim
 // Netcode-Desync auf.
+#include <vector>
 #include "TestWorld.h"
 #include "../TalC/talos.h"
 #include <cstring>
@@ -382,6 +383,12 @@ TEST_CASE("S24 C-API", "Queries: Raycast, CollidePoint, CollideShape, ShapeCast"
 
 	uint32_t all = tal_query_raycast_all(w, v3(0, 10, 0), v3(0, -20, 0), nullptr, nullptr);
 	CHECK_MSG(all >= 2, "Raycast-All fand nicht Kiste UND Boden");
+
+	// Every hit of the all-hits query carries its surface normal, like the closest one.
+	std::vector<tal_ray_hit> hits;
+	tal_query_raycast_all(w, v3(0, 10, 0), v3(0, -20, 0),
+	                      [](const tal_ray_hit *h, void *user) { static_cast<std::vector<tal_ray_hit> *>(user)->push_back(*h); }, &hits);
+	for (const tal_ray_hit &h : hits) CHECK_NEAR(h.normal.y, 1.0, 0.01);
 
 	CHECK(tal_query_collide_point(w, v3(0, 2.0f, 0), nullptr, nullptr) == 1);
 	CHECK(tal_query_collide_point(w, v3(0, 9.0f, 0), nullptr, nullptr) == 0);

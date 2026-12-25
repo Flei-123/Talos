@@ -1077,6 +1077,25 @@ void tal_constraint_set_motor(tal_constraint *in_constraint, const tal_motor_set
 }
 
 // ================================================================ Queries
+// One place turns a cast result into the C struct, so every ray query reports
+// the surface normal.
+static void FillRayHit(const tal_world *in_world, const RRayCast &in_ray, const RayCastResult &in_result, tal_ray_hit *out_hit)
+{
+	std::memset(out_hit, 0, sizeof(*out_hit));
+	out_hit->body = in_result.mBodyID.GetIndexAndSequenceNumber();
+	out_hit->fraction = in_result.mFraction;
+	RVec3 position = in_ray.GetPointOnRay(in_result.mFraction);
+	out_hit->position = C(position);
+	const Body *body = const_cast<tal_world *>(in_world)->mSystem.TryGetBody(in_result.mBodyID);
+	if (body != nullptr)
+	{
+		RMat44 inverse = body->GetWorldTransform().InversedRotationTranslation();
+		Vec3 local = ToVec3(inverse * ToVec3(position));
+		out_hit->normal = C((body->GetRotation() * body->GetShape()->GetSurfaceNormal(in_result.mSubShapeID2, local)).NormalizedOr(Vec3::sAxisY()));
+	}
+	out_hit->sub_shape_id = in_result.mSubShapeID2.GetValue();
+}
+
 int tal_query_raycast_closest(const tal_world *in_world, tal_vec3 in_origin, tal_vec3 in_direction, tal_ray_hit *out_hit)
 {
 	if (in_world == nullptr || out_hit == nullptr) { Err("tal_query_raycast_closest: NULL"); return 0; }
@@ -1085,19 +1104,7 @@ int tal_query_raycast_closest(const tal_world *in_world, tal_vec3 in_origin, tal
 	RRayCast ray(ToRVec3(V(in_origin)), V(in_direction));
 	RayCastResult res;
 	if (!in_world->mSystem.CastRayClosest(ray, res)) return 0;
-	out_hit->body = res.mBodyID.GetIndexAndSequenceNumber();
-	out_hit->fraction = res.mFraction;
-	RVec3 rpos = ray.GetPointOnRay(res.mFraction);
-	Vec3 pos = ToVec3(rpos);
-	out_hit->position = C(rpos);
-	const Body *b = const_cast<tal_world *>(in_world)->mSystem.TryGetBody(res.mBodyID);
-	if (b != nullptr)
-	{
-		RMat44 inv = b->GetWorldTransform().InversedRotationTranslation();
-		Vec3 local = ToVec3(inv * pos);
-		out_hit->normal = C((b->GetRotation() * b->GetShape()->GetSurfaceNormal(res.mSubShapeID2, local)).NormalizedOr(Vec3::sAxisY()));
-	}
-	out_hit->sub_shape_id = res.mSubShapeID2.GetValue();
+	FillRayHit(in_world, ray, res, out_hit);
 	return 1;
 }
 
@@ -1116,11 +1123,7 @@ uint32_t tal_query_raycast_all(const tal_world *in_world, tal_vec3 in_origin, ta
 		if (in_fn != nullptr)
 		{
 			tal_ray_hit h;
-			std::memset(&h, 0, sizeof(h));
-			h.body = r.mBodyID.GetIndexAndSequenceNumber();
-			h.fraction = r.mFraction;
-			h.position = C(ray.GetPointOnRay(r.mFraction));
-			h.sub_shape_id = r.mSubShapeID2.GetValue();
+			FillRayHit(in_world, ray, r, &h);
 			in_fn(&h, in_user);
 		}
 	}
