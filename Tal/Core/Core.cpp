@@ -279,19 +279,25 @@ JobSystemThreadPool::JobSystemThreadPool(uint inNumThreads) : mNumThreads(inNumT
 }
 JobSystemThreadPool::~JobSystemThreadPool()
 {
-	mQuit = true;
+	{
+		// Under the lock, or a worker between its check and its wait misses the wakeup.
+		std::lock_guard<std::mutex> lock(mMutex);
+		mQuit = true;
+	}
 	mCV.notify_all();
 	for (std::thread &t : mThreads) if (t.joinable()) t.join();
 }
 void JobSystemThreadPool::ThreadMain()
 {
-	while (!mQuit.load(std::memory_order_relaxed))
+	for (;;)
 	{
-		if (!TryRunOne())
 		{
+			// No timeout: polling made idle workers cost more CPU than the simulation.
 			std::unique_lock<std::mutex> lock(mMutex);
-			mCV.wait_for(lock, std::chrono::microseconds(200));
+			mCV.wait(lock, [this]() { return mQuit || !mQueue.empty(); });
+			if (mQuit) return;
 		}
+		TryRunOne();
 	}
 }
 bool JobSystemThreadPool::TryRunOne()

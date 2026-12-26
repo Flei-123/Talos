@@ -3,7 +3,10 @@
 #include "../Tal/Core/Memory.h"
 #include "../Tal/Core/JobSystem.h"
 #include "../Tal/Core/Hash.h"
+#include <chrono>
+#include <ctime>
 #include <numeric>
+#include <thread>
 
 using namespace Talos;
 
@@ -69,6 +72,16 @@ TEST_CASE("S0 Core", "JobSystem: DAG-Abhaengigkeiten laufen in korrekter Reihenf
 		CHECK(c_done > b_done);
 		js->Destroy(a); js->Destroy(b); js->Destroy(c);
 	}
+}
+
+TEST_CASE("S0 Core", "JobSystem: idle workers sleep instead of polling")
+{
+	JobSystemThreadPool pool(16);
+	std::this_thread::sleep_for(std::chrono::milliseconds(50));     // let every worker reach its wait
+	const std::clock_t before = std::clock();                        // CPU time of all threads
+	std::this_thread::sleep_for(std::chrono::milliseconds(500));
+	const double cpu_ms = 1000.0 * (double)(std::clock() - before) / CLOCKS_PER_SEC;
+	CHECK_MSG(cpu_ms < 20.0, "an idle thread pool must not burn CPU time");
 }
 
 TEST_CASE("S0 Core", "ParallelFor: deterministische Aufteilung, alle Elemente genau einmal")
