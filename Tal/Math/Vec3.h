@@ -1,13 +1,9 @@
-// Tal/Math/Vec3.h — Narrow-SIMD-Vektor (§7.1). SSE-Pfad ist bit-identisch zum
-// skalaren Pfad: nur +,-,*,/,min,max,sqrt komponentenweise; Reduktionen (Dot,
-// Length) laufen bewusst skalar in fester Reihenfolge.
+// Tal/Math/Vec3.h — vector (§7.1), scalar on purpose: an SSE path made the contact
+// solver 3.7 times SLOWER. Writing single components (w = 0, the constructor)
+// before a 16 byte load defeats store forwarding. Wide SIMD only pays off over
+// several vectors: Vec4.h.
 #pragma once
 #include "Trig.h"
-
-#if defined(TAL_CPU_X64) && !defined(TAL_MATH_FORCE_SCALAR)
-	#include <immintrin.h>
-	#define TAL_USE_SSE 1
-#endif
 
 namespace Talos {
 
@@ -28,17 +24,6 @@ public:
 	static Vec3 sReplicate(float v) { return Vec3(v, v, v); }
 	static Vec3 sAxis(uint i)  { return Vec3(i == 0 ? 1.0f : 0.0f, i == 1 ? 1.0f : 0.0f, i == 2 ? 1.0f : 0.0f); }
 
-#ifdef TAL_USE_SSE
-	TAL_INLINE __m128 Load() const { return _mm_load_ps(&x); }
-	static TAL_INLINE Vec3 Store(__m128 v) { Vec3 r; _mm_store_ps(&r.x, v); r.w = 0.0f; return r; }
-	Vec3 operator + (const Vec3 &o) const { return Store(_mm_add_ps(Load(), o.Load())); }
-	Vec3 operator - (const Vec3 &o) const { return Store(_mm_sub_ps(Load(), o.Load())); }
-	Vec3 operator * (const Vec3 &o) const { return Store(_mm_mul_ps(Load(), o.Load())); }
-	Vec3 operator * (float s) const       { return Store(_mm_mul_ps(Load(), _mm_set1_ps(s))); }
-	Vec3 operator / (float s) const       { return Store(_mm_div_ps(Load(), _mm_set1_ps(s))); }
-	Vec3 operator / (const Vec3 &o) const { return Vec3(x / o.x, y / o.y, z / o.z); }
-	Vec3 operator - () const              { return Vec3(-x, -y, -z); }
-#else
 	Vec3 operator + (const Vec3 &o) const { return Vec3(x + o.x, y + o.y, z + o.z); }
 	Vec3 operator - (const Vec3 &o) const { return Vec3(x - o.x, y - o.y, z - o.z); }
 	Vec3 operator * (const Vec3 &o) const { return Vec3(x * o.x, y * o.y, z * o.z); }
@@ -46,7 +31,6 @@ public:
 	Vec3 operator / (float s) const       { return Vec3(x / s, y / s, z / s); }
 	Vec3 operator / (const Vec3 &o) const { return Vec3(x / o.x, y / o.y, z / o.z); }
 	Vec3 operator - () const              { return Vec3(-x, -y, -z); }
-#endif
 
 	Vec3 &operator += (const Vec3 &o) { *this = *this + o; return *this; }
 	Vec3 &operator -= (const Vec3 &o) { *this = *this - o; return *this; }

@@ -2,6 +2,11 @@
 #pragma once
 #include "Vec3.h"
 
+#if defined(TAL_CPU_X64) && !defined(TAL_MATH_FORCE_SCALAR)
+	#include <immintrin.h>
+	#define TAL_USE_SSE 1
+#endif
+
 namespace Talos {
 
 class TAL_ALIGN(16) Vec4

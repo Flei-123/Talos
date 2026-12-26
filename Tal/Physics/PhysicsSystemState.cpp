@@ -81,9 +81,7 @@ void PhysicsSystem::SaveState(StreamOut &inStream) const
 	// 7. ID-Allokator
 	std::vector<uint32> id_state;
 	mBodyManager.SaveIDState(id_state);
-	uint32 nid = (uint32)id_state.size();
-	inStream.Write(nid);
-	for (uint32 v : id_state) inStream.Write(v);
+	inStream.WriteVector(id_state);
 
 	uint64 hash = GetStateHash();
 	inStream.Write(hash);

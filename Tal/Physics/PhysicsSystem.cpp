@@ -321,17 +321,21 @@ void PhysicsSystem::SolveContact(ContactConstraint &c, float h, bool inUseBias)
 	float inv_h = h > 0.0f ? 1.0f / h : 0.0f;
 	float slop = mSettings.mLinearSlop * sLengthScale;
 
+	// Rotations do not change during the velocity solve.
+	const Quat frame1 = dyn1 ? mp1->GetWorldSpaceInertiaFrame(b1->GetRotation()) : Quat::sIdentity();
+	const Quat frame2 = dyn2 ? mp2->GetWorldSpaceInertiaFrame(b2->GetRotation()) : Quat::sIdentity();
+
 	auto ApplyImpulse = [&](const Vec3 &inImpulse, const Vec3 &r1, const Vec3 &r2)
 	{
 		if (dyn1)
 		{
 			mp1->mLinearVelocity -= mp1->MultiplyInvMassByVector(inImpulse) * c.mInvMassScale1;
-			mp1->mAngularVelocity -= mp1->MultiplyWorldSpaceInverseInertiaByVector(b1->GetRotation(), r1.Cross(inImpulse)) * c.mInvInertiaScale1;
+			mp1->mAngularVelocity -= mp1->MultiplyInverseInertiaInFrame(frame1, r1.Cross(inImpulse)) * c.mInvInertiaScale1;
 		}
 		if (dyn2)
 		{
 			mp2->mLinearVelocity += mp2->MultiplyInvMassByVector(inImpulse) * c.mInvMassScale2;
-			mp2->mAngularVelocity += mp2->MultiplyWorldSpaceInverseInertiaByVector(b2->GetRotation(), r2.Cross(inImpulse)) * c.mInvInertiaScale2;
+			mp2->mAngularVelocity += mp2->MultiplyInverseInertiaInFrame(frame2, r2.Cross(inImpulse)) * c.mInvInertiaScale2;
 		}
 	};
 
@@ -546,8 +550,8 @@ void PhysicsSystem::SolveContact(ContactConstraint &c, float h, bool inUseBias)
 		imp = new_imp - c.mSpinImpulse;
 		c.mSpinImpulse = new_imp;
 		Vec3 ang = c.mNormal * imp;
-		if (dyn1) mp1->mAngularVelocity -= mp1->MultiplyWorldSpaceInverseInertiaByVector(b1->GetRotation(), ang) * c.mInvInertiaScale1;
-		if (dyn2) mp2->mAngularVelocity += mp2->MultiplyWorldSpaceInverseInertiaByVector(b2->GetRotation(), ang) * c.mInvInertiaScale2;
+		if (dyn1) mp1->mAngularVelocity -= mp1->MultiplyInverseInertiaInFrame(frame1, ang) * c.mInvInertiaScale1;
+		if (dyn2) mp2->mAngularVelocity += mp2->MultiplyInverseInertiaInFrame(frame2, ang) * c.mInvInertiaScale2;
 	}
 	// --- Rollreibung: Widerstandsmoment, NICHT globales Damping (§4.4)
 	if (mSettings.mUseRollingFriction && c.mFriction.mRollingFriction > 0.0f)
@@ -565,8 +569,8 @@ void PhysicsSystem::SolveContact(ContactConstraint &c, float h, bool inUseBias)
 			imp = new_imp - c.mRollingImpulse;
 			c.mRollingImpulse = new_imp;
 			Vec3 ang = (wperp / len) * imp;
-			if (dyn1) mp1->mAngularVelocity -= mp1->MultiplyWorldSpaceInverseInertiaByVector(b1->GetRotation(), ang) * c.mInvInertiaScale1;
-			if (dyn2) mp2->mAngularVelocity += mp2->MultiplyWorldSpaceInverseInertiaByVector(b2->GetRotation(), ang) * c.mInvInertiaScale2;
+			if (dyn1) mp1->mAngularVelocity -= mp1->MultiplyInverseInertiaInFrame(frame1, ang) * c.mInvInertiaScale1;
+			if (dyn2) mp2->mAngularVelocity += mp2->MultiplyInverseInertiaInFrame(frame2, ang) * c.mInvInertiaScale2;
 		}
 	}
 }

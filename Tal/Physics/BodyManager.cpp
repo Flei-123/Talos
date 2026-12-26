@@ -170,7 +170,8 @@ void BodyManager::GetBodyIDs(std::vector<BodyID> &outIDs) const
 {
 	outIDs.clear();
 	outIDs.reserve(mNumBodies);
-	for (uint32 i = 0; i < mBodies.size(); ++i)
+	// Usually only the first few of max_bodies slots are taken: stop after the last one.
+	for (uint32 i = 0; i < mBodies.size() && outIDs.size() < mNumBodies; ++i)
 		if (mBodies[i] != nullptr) outIDs.push_back(mBodies[i]->GetID());
 	// bereits aufsteigend nach Index (Regel D1)
 }
@@ -216,9 +217,10 @@ void BodyManager::ActivateBodies(const BodyID *inIDs, uint inNumber)
 void BodyManager::SaveIDState(std::vector<uint32> &outState) const
 {
 	outState.clear();
+	outState.reserve(1 + mBodyIDFreeList.size() + mSequenceNumbers.size());
 	outState.push_back((uint32)mBodyIDFreeList.size());
-	for (uint32 v : mBodyIDFreeList) outState.push_back(v);
-	for (uint8 s : mSequenceNumbers) outState.push_back(s);
+	outState.insert(outState.end(), mBodyIDFreeList.begin(), mBodyIDFreeList.end());
+	outState.insert(outState.end(), mSequenceNumbers.begin(), mSequenceNumbers.end());
 }
 void BodyManager::RestoreIDState(const std::vector<uint32> &inState)
 {

@@ -78,9 +78,15 @@ public:
 	}
 	Vec3 MultiplyWorldSpaceInverseInertiaByVector(const Quat &inBodyRotation, const Vec3 &inV) const
 	{
-		Quat q = inBodyRotation * mInertiaRotation;
-		Vec3 local = q.InverseRotate(inV);
-		Vec3 r = q * (local * mInvInertiaDiagonal);
+		return MultiplyInverseInertiaInFrame(GetWorldSpaceInertiaFrame(inBodyRotation), inV);
+	}
+	// The same in two steps: whoever maps many vectors at a fixed rotation (the
+	// contact solver) builds the principal axes only once.
+	Quat GetWorldSpaceInertiaFrame(const Quat &inBodyRotation) const { return inBodyRotation * mInertiaRotation; }
+	TAL_INLINE Vec3 MultiplyInverseInertiaInFrame(const Quat &inFrame, const Vec3 &inV) const
+	{
+		Vec3 local = inFrame.InverseRotate(inV);
+		Vec3 r = inFrame * (local * mInvInertiaDiagonal);
 		// §11.1 DOF-Maske: gesperrte Rotationsachsen bekommen keine inverse Traegheit.
 		// Nur so wirkt die Maske auch fuer Constraint-Impulse, nicht bloss bei der Integration.
 		if (mAllowedDOFs != DOF_All)
