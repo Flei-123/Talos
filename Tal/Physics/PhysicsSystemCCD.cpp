@@ -29,6 +29,8 @@ public:
 		if (mDelta.Dot(normal) < mMinApproach) return;
 		mFraction = inResult.mFraction;
 		mNormal = normal;
+		mOther = mCandidate;
+		mHit = inResult;
 		UpdateEarlyOutFraction(mFraction);
 	}
 
@@ -36,11 +38,31 @@ public:
 
 	float mFraction = 1.0f;
 	Vec3  mNormal = Vec3::sZero();
+	const Body *mCandidate = nullptr;       // what is being cast against
+	const Body *mOther = nullptr;           // what was hit first
+	ShapeCastResult mHit;
 
 private:
 	Vec3  mDelta;
 	float mMinApproach;
 };
+
+// The next step finds a body that already lies there quietly: without this, the
+// hardest impacts of a scene are the ones nobody hears of.
+void ReportImpact(ContactListener &ioListener, const Body &inBody, const ImpactCollector &inImpact)
+{
+	ContactManifold m;
+	m.mWorldSpaceNormal = inImpact.mNormal;
+	m.mNumPoints = 1;
+	m.mPoints[0].mPosition1 = inImpact.mHit.mContactPointOn1;
+	m.mPoints[0].mPosition2 = inImpact.mHit.mContactPointOn2;
+	m.mSubShapeID1 = inImpact.mHit.mSubShapeID1;
+	m.mSubShapeID2 = inImpact.mHit.mSubShapeID2;
+	const Body *first = &inBody, *second = inImpact.mOther;
+	if (second->GetID() < first->GetID()) { std::swap(first, second); m.SwapShapes(); }
+	ContactSettings settings;               // the sweep has already stopped the body: nothing reads them back
+	ioListener.OnContactAdded(*first, *second, m, settings);
+}
 
 } // namespace
 
@@ -91,6 +113,7 @@ void PhysicsSystem::DoLinearCastCCD(float inDeltaTime)
 				&& other->GetMotionProperties()->mMotionQuality == EMotionQuality::LinearCast
 				&& other->GetID() < b->GetID()) continue;
 
+			impact.mCandidate = other;
 			CollisionDispatch::sCastShapeVsShape(b->GetShape(), cast_from, b->GetScale(), delta,
 			                                     other->GetShape(), other->GetWorldTransform(), other->GetScale(),
 			                                     SubShapeIDCreator(), SubShapeIDCreator(), settings, impact);
@@ -111,6 +134,7 @@ void PhysicsSystem::DoLinearCastCCD(float inDeltaTime)
 			float vn = mp->mLinearVelocity.Dot(impact.mNormal);
 			if (vn > 0.0f) mp->mLinearVelocity -= impact.mNormal * vn;
 		}
+		if (mContactListener != nullptr) ReportImpact(*mContactListener, *b, impact);
 	}
 }
 
