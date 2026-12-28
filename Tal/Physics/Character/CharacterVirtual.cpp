@@ -1,4 +1,4 @@
-// Tal/Physics/Character/CharacterVirtual.cpp — §8.1 / §18 S20
+// Tal/Physics/Character/CharacterVirtual.cpp: §8.1 / §18 S20
 #include "CharacterVirtual.h"
 #include "../../Core/Hash.h"
 #include <algorithm>
@@ -7,8 +7,8 @@ namespace Talos {
 
 namespace {
 
-// Filter, der genau EINEN Körper ausblendet (den Charakter selbst gibt es als
-// Body gar nicht — gebraucht wird das für den Boden beim Step-Test).
+// Filter that hides exactly ONE body (the character is no body itself;
+// this is needed for the ground in the step test).
 class IgnoreBodyFilter final : public BodyFilter
 {
 public:
@@ -27,8 +27,8 @@ CharacterVirtual::CharacterVirtual(const CharacterSettings &inSettings, const RV
 
 void CharacterVirtual::SetDesiredVelocity(const Vec3 &inHorizontalVelocity, bool inJump, float inJumpSpeed)
 {
-	// Horizontal wird direkt gesetzt (kinematischer Charakter), vertikal bleibt
-	// die simulierte Geschwindigkeit erhalten — sonst gäbe es keinen Fall.
+	// Horizontal is set directly (kinematic character), vertical keeps the
+	// simulated velocity, else there would be no falling.
 	float vertical = mLinearVelocity.Dot(mUp);
 	Vec3 horizontal = inHorizontalVelocity - mUp * inHorizontalVelocity.Dot(mUp);
 	mDesiredVelocity = horizontal;
@@ -42,32 +42,30 @@ bool CharacterVirtual::SweepShape(const RVec3 &inFrom, const Vec3 &inDisplacemen
 	AllHitCollisionCollector<ShapeCastResult> collector;
 	ShapeCastSettings settings;
 	settings.mBackFaceMode = EBackFaceMode::IgnoreBackFaces;
-	// §8.1: Auf Netzen MUSS die Behandlung innerer Kanten aktiv sein, sonst
-	// bleibt der Charakter an jeder Dreieckskante hängen. Die Narrowphase
-	// verwirft solche Kontakte seit A28 selbst.
+	// §8.1: meshes need inner edge handling, else the character snags on every
+	// triangle edge. The narrowphase drops such contacts itself since A28.
 	settings.mActiveEdgeMode = EActiveEdgeMode::CollideOnlyWithActive;
 	mSystem->CastShape(mSettings.mShape.GetPtr(), Vec3::sOne(),
 	                   RMat44::sRotationTranslation(mRotation, inFrom), inDisplacement,
 	                   settings, collector, BroadPhaseLayerFilter(), ObjectLayerFilter(), BodyFilter());
 	if (collector.mHits.empty()) return false;
 
-	// WICHTIG: Ein Charakter BERUEHRT staendig etwas — den Boden, an dem er
-	// steht. Ein Sweep meldet diese Beruehrung als Treffer mit Fraktion 0.
-	// Naehme man einfach den naechsten Treffer, stuende der Charakter fuer
-	// immer still (gemessen: er lief keinen Zentimeter). Ein Treffer zaehlt
-	// deshalb nur, wenn seine Normale der Bewegung ENTGEGENSTEHT.
+	// A character ALWAYS touches something, the floor it stands on, and a sweep
+	// reports that as a hit at fraction 0. Taking the nearest hit would pin it
+	// forever (measured: not one centimetre walked). A hit therefore counts only
+	// if its normal OPPOSES the movement.
 	Vec3 direction = inDisplacement.Normalized();
 	bool found = false;
 	float best = 2.0f;
 	for (const ShapeCastResult &h : collector.mHits)
 	{
 		Vec3 normal = (-h.mPenetrationAxis).NormalizedOr(mUp);
-		if (normal.Dot(direction) > -0.02f) continue;      // blockiert nicht
+		if (normal.Dot(direction) > -0.02f) continue;      // does not block
 		if (h.mFraction < best)
 		{
 			best = h.mFraction;
 			outHit = h;
-			outHit.mPenetrationAxis = -normal;             // normalisiert zurueckgeben
+			outHit.mPenetrationAxis = -normal;             // answer it normalised
 			found = true;
 		}
 	}
@@ -92,23 +90,30 @@ void CharacterVirtual::CollectContacts(const RVec3 &inPosition, std::vector<Char
 		CharacterContact c;
 		c.mBodyID = r.mBodyID2;
 		c.mPosition = r.mContactPointOn2;
-		// mPenetrationAxis zeigt von Shape 1 (Charakter) nach Shape 2 (Welt);
-		// der Controller rechnet mit der Normale, die AUF ihn zeigt.
+		// mPenetrationAxis points from shape 1 (character) to shape 2 (world); the
+		// controller works with the normal pointing AT itself.
 		c.mNormal = (-r.mPenetrationAxis).NormalizedOr(mUp);
 		c.mDistance = -r.mPenetrationDepth;
 		c.mIsWalkable = IsWalkable(c.mNormal);
 		const Body *b = mSystem->TryGetBody(r.mBodyID2);
+		if (b != nullptr)
+		{
+			const Mat44 frame = ToMat44(b->GetCenterOfMassTransform());
+			const Vec3 local = frame.InversedRotationTranslation() * c.mPosition;
+			const Vec3 face = frame.Multiply3x3(b->GetShape()->GetSurfaceNormal(r.mSubShapeID2, local));
+			c.mOnSteepFace = !c.mIsWalkable && face.Dot(mUp) > 0.0f && !IsWalkable(face);
+		}
 		if (b != nullptr && b->GetMotionProperties() != nullptr)
 		{
-			// Geschwindigkeit der Oberfläche am Kontaktpunkt — das ist die
-			// Grundlage der Mitnahme durch bewegte Plattformen.
+			// Surface velocity at the contact point: the basis of riding moving
+			// platforms.
 			Vec3 r_com = c.mPosition - ToVec3(b->GetPosition());
 			c.mSurfaceVelocity = b->GetLinearVelocity() + b->GetAngularVelocity().Cross(r_com);
 		}
 		outContacts.push_back(c);
 	}
 
-	// Character gegen Character (§8.1): andere Controller wie Hindernisse behandeln.
+	// Character against character (§8.1): treat other controllers as obstacles.
 	if (mOthers != nullptr)
 		for (CharacterVirtual *other : *mOthers)
 		{
@@ -124,13 +129,13 @@ void CharacterVirtual::CollectContacts(const RVec3 &inPosition, std::vector<Char
 				c.mPosition = r.mContactPointOn2;
 				c.mNormal = (-r.mPenetrationAxis).NormalizedOr(mUp);
 				c.mDistance = -r.mPenetrationDepth;
-				c.mIsWalkable = false;             // auf Köpfen läuft niemand
+				c.mIsWalkable = false;             // nobody walks on heads
 				c.mSurfaceVelocity = other->GetLinearVelocity();
 				outContacts.push_back(c);
 			}
 		}
 
-	// Deterministische Reihenfolge (Regel Q2): Body-Index, dann Position.
+	// Deterministic order (rule Q2): body index, then position.
 	std::stable_sort(outContacts.begin(), outContacts.end(),
 		[](const CharacterContact &a, const CharacterContact &b) {
 			if (!(a.mBodyID == b.mBodyID)) return a.mBodyID < b.mBodyID;
@@ -139,11 +144,14 @@ void CharacterVirtual::CollectContacts(const RVec3 &inPosition, std::vector<Char
 		});
 }
 
+// Below this a normal is so close to up that a sideways push would explode.
+static const float cMinSidewaysSq = 0.01f;
+
 void CharacterVirtual::ResolvePenetration()
 {
-	// Depenetration in kleinen Schritten: alle überlappenden Kontakte gemeinsam
-	// betrachten und entlang der Summe der Normalen herausschieben. Ein Schritt
-	// pro Kontakt (sequentiell) würde in einer Ecke hin- und herschieben.
+	// Depenetrate in small steps: take all overlapping contacts together and push
+	// along the sum of their normals. One step per contact would ping-pong in a
+	// corner.
 	for (uint iteration = 0; iteration < 4; ++iteration)
 	{
 		CollectContacts(mPosition, mContacts);
@@ -153,7 +161,14 @@ void CharacterVirtual::ResolvePenetration()
 		{
 			float overlap = -c.mDistance - mSettings.mCharacterPadding;
 			if (overlap <= 0.0f) continue;
-			correction += c.mNormal * overlap;
+			Vec3 push = c.mNormal * overlap;
+			// Push out of a steep face sideways, just far enough to clear the same
+			// overlap.
+			const float up = c.mNormal.Dot(mUp);
+			const Vec3 side = c.mNormal - mUp * up;
+			if (c.mOnSteepFace && up > 0.0f && side.LengthSq() > cMinSidewaysSq)
+				push = side * (overlap / side.LengthSq());
+			correction += push;
 			worst = Max(worst, overlap);
 		}
 		if (worst <= 1.0e-5f) break;
@@ -167,8 +182,8 @@ bool CharacterVirtual::TryStepUp(const Vec3 &inDisplacement)
 	Vec3 horizontal = inDisplacement - mUp * inDisplacement.Dot(mUp);
 	if (horizontal.LengthSq() < 1.0e-8f) return false;
 
-	// Klassischer Dreisprung: hoch, vorwärts, wieder runter. Bleibt einer der
-	// drei Schritte stecken, war es keine Stufe, sondern eine Wand.
+	// The classic triple jump: up, forward, down again. If one of the three gets
+	// stuck it was a wall, not a step.
 	RVec3 start = mPosition;
 	ShapeCastResult hit;
 
@@ -180,7 +195,7 @@ bool CharacterVirtual::TryStepUp(const Vec3 &inDisplacement)
 	RVec3 fwd_pos = up_pos;
 	if (SweepShape(fwd_pos, horizontal, hit))
 	{
-		if (hit.mFraction < 0.05f) { mPosition = start; return false; }   // Wand, keine Stufe
+		if (hit.mFraction < 0.05f) { mPosition = start; return false; }   // a wall, not a step
 		fwd_pos += RVec3(horizontal * hit.mFraction);
 	}
 	else fwd_pos += RVec3(horizontal);
@@ -196,9 +211,9 @@ bool CharacterVirtual::TryStepUp(const Vec3 &inDisplacement)
 	}
 	if (!landed) { mPosition = start; return false; }
 
-	// Nur akzeptieren, wenn es wirklich vorwärts UND aufwärts ging. Eine
-	// Mindestforderung an den Vorwärtsanteil hat sich als zu streng erwiesen:
-	// direkt vor einer Stufe ist der Restweg gross, der Gewinn pro Tick klein.
+	// Accept only a real gain forward AND up. Demanding a minimum forward share
+	// proved too strict: right before a step the rest of the way is long and the
+	// gain per tick small.
 	Vec3 gained = ToVec3(down_pos - start);
 	float forward = (gained - mUp * gained.Dot(mUp)).Length();
 	if (forward < 1.0e-4f) { mPosition = start; return false; }
@@ -209,9 +224,9 @@ bool CharacterVirtual::TryStepUp(const Vec3 &inDisplacement)
 void CharacterVirtual::MoveAndSlide(const Vec3 &inDisplacement, float inDeltaTime)
 {
 	Vec3 remaining = inDisplacement;
-	// Gesammelte Kontaktebenen. An einer Kante zwischen zwei Wänden muss die
-	// Bewegung BEIDE Ebenen erfüllen — sonst zittert der Charakter in der Ecke
-	// oder schlüpft hindurch (Multi-Plane-Solve, §8.1).
+	// Collected contact planes. At the edge between two walls the movement has to
+	// satisfy BOTH, else the character jitters in the corner or slips through
+	// (multi plane solve, §8.1).
 	Vec3 planes[4];
 	uint num_planes = 0;
 
@@ -226,21 +241,21 @@ void CharacterVirtual::MoveAndSlide(const Vec3 &inDisplacement, float inDeltaTim
 			return;
 		}
 
-		// Bis kurz vor den Treffer bewegen.
+		// Move to just before the hit.
 		float travel = Max(0.0f, hit.mFraction - 1.0e-4f);
 		mPosition += RVec3(remaining * travel);
 		remaining = remaining * (1.0f - travel);
 
 		Vec3 normal = (-hit.mPenetrationAxis).NormalizedOr(mUp);
 
-		// Stufe? Nur bei fast senkrechten Hindernissen probieren.
+		// A step? Try only against nearly vertical obstacles.
 		if (!IsWalkable(normal) && Abs(normal.Dot(mUp)) < 0.5f
 		    && (IsSupported() || mGroundState == EGroundState::OnSteepGround))
 		{
 			RVec3 before = mPosition;
 			if (TryStepUp(remaining))
 			{
-				// Der Step-Up hat die Bewegung übernommen.
+				// The step up has taken over the movement.
 				(void)before;
 				return;
 			}
@@ -248,13 +263,13 @@ void CharacterVirtual::MoveAndSlide(const Vec3 &inDisplacement, float inDeltaTim
 
 		if (num_planes < 4) planes[num_planes++] = normal;
 
-		// Gleiten: Anteil in Richtung der Normalen entfernen …
+		// Slide: remove the part along the normal ...
 		remaining = remaining - normal * remaining.Dot(normal);
-		// … und danach prüfen, ob die neue Richtung eine FRÜHERE Ebene verletzt.
+		// ... then check whether the new direction violates an EARLIER plane.
 		for (uint i = 0; i + 1 < num_planes; ++i)
 			if (remaining.Dot(planes[i]) < 0.0f)
 			{
-				// Zwei Ebenen: entlang ihrer Schnittkante gehen.
+				// Two planes: walk along their crease.
 				Vec3 crease = planes[i].Cross(normal);
 				float len2 = crease.LengthSq();
 				if (len2 > 1.0e-8f) remaining = crease * (remaining.Dot(crease) / len2);
@@ -262,7 +277,7 @@ void CharacterVirtual::MoveAndSlide(const Vec3 &inDisplacement, float inDeltaTim
 				break;
 			}
 
-		// Auf einer zu steilen Fläche darf die Bewegung nicht bergauf gleiten.
+		// On a too steep face the movement must not slide uphill.
 		if (!IsWalkable(normal) && remaining.Dot(mUp) > 0.0f && normal.Dot(mUp) > 0.0f)
 			remaining = remaining - mUp * remaining.Dot(mUp);
 	}
@@ -281,7 +296,7 @@ void CharacterVirtual::UpdateGroundState(float inDeltaTime)
 	for (const CharacterContact &c : mContacts)
 	{
 		float dot = c.mNormal.Dot(mUp);
-		if (dot <= 0.05f) continue;                     // Wand oder Decke
+		if (dot <= 0.05f) continue;                     // wall or ceiling
 		if (dot > best)
 		{
 			best = dot;
@@ -293,9 +308,9 @@ void CharacterVirtual::UpdateGroundState(float inDeltaTime)
 		}
 	}
 
-	// Ground-Snap (§8.1 „stick to floor"): Beim Bergablaufen würde der Charakter
-	// sonst bei jeder Kante abheben und in kleinen Sprüngen die Rampe hinunter
-	// hüpfen. Nur nach unten und nur, wenn er vorher schon Boden hatte.
+	// Ground snap (§8.1 "stick to floor"): walking downhill the character would
+	// leave the floor at every edge and hop down the ramp. Downwards only, and
+	// only if it had ground before.
 	if (mSettings.mStickToFloor && mGroundState == EGroundState::InAir
 	    && mLinearVelocity.Dot(mUp) <= 0.0f && mSettings.mStepDownDistance > 0.0f)
 	{
@@ -326,16 +341,15 @@ void CharacterVirtual::PushBodies(float inDeltaTime)
 	{
 		Body *b = mSystem->TryGetBody(c.mBodyID);
 		if (b == nullptr || !b->IsDynamic()) continue;
-		// Nur schieben, wenn der Charakter GEGEN den Körper läuft.
+		// Push only if the character walks AGAINST the body.
 		Vec3 relative = mLinearVelocity - b->GetLinearVelocity();
 		float approach = relative.Dot(-c.mNormal);
-		// Der Charakter wird an einem Kontakt gebremst (Schritt 8), seine
-		// Geschwindigkeit zeigt danach nicht mehr in den Koerper hinein. Deshalb
-		// zaehlt hier die GEWOLLTE Bewegung, nicht die bereits korrigierte.
+		// The character is stopped at a contact (step 8) and its velocity no longer
+		// points into the body, so the WANTED movement counts here.
 		if (approach <= 0.0f) approach = mDesiredVelocity.Dot(-c.mNormal);
 		if (approach <= 0.0f) continue;
-		// Impuls aus der begrenzten Kraft. Ohne Deckel schöbe ein Fußgänger
-		// einen Lastwagen zur Seite.
+		// Impulse from the limited force. Uncapped, a pedestrian would push a truck
+		// aside.
 		float impulse = Min(mSettings.mMaxPushForce * inDeltaTime, mSettings.mMass * approach);
 		b->AddImpulse(-c.mNormal * impulse, ToRVec3(c.mPosition));
 	}
@@ -346,7 +360,7 @@ bool CharacterVirtual::SetShape(const Shape *inShape, bool inCheckOverlap)
 	if (inShape == nullptr) return false;
 	if (inCheckOverlap && mSystem != nullptr)
 	{
-		// §8.1 Ducken/Aufstehen: das neue Shape darf nicht in der Welt stecken.
+		// §8.1 crouch / stand up: the new shape must not be stuck in the world.
 		AllHitCollisionCollector<CollideShapeResult> collector;
 		CollideShapeSettings settings;
 		mSystem->CollideShape(inShape, Vec3::sOne(), RMat44::sRotationTranslation(mRotation, mPosition),
@@ -362,19 +376,17 @@ void CharacterVirtual::Update(float inDeltaTime, const Vec3 &inGravity)
 {
 	if (inDeltaTime <= 0.0f) return;
 
-	// 1. Schwerkraft — nur in der Luft oder auf zu steilem Grund.
+	// 1. Gravity, only in the air or on too steep ground.
 	if (mGroundState != EGroundState::OnGround)
 		mLinearVelocity += inGravity * inDeltaTime;
 	else if (mLinearVelocity.Dot(mUp) < 0.0f)
-		mLinearVelocity -= mUp * mLinearVelocity.Dot(mUp);   // nicht in den Boden drücken
+		mLinearVelocity -= mUp * mLinearVelocity.Dot(mUp);   // do not press into the ground
 
-	// 2. Mitnahme durch bewegte Plattformen (§8.1 relativer Frame).
-	// NICHT ueber v*dt: bei einer DREHENDEN Plattform ist die Tangentialgeschwindigkeit
-	// nur die Momentanrichtung, und wer sie geradeaus fortfuehrt, wandert pro Tick
-	// ein Stueck nach aussen (gemessen: 2,51 -> 2,58 m Radius in 4 s auf einem
-	// Karussell mit 1 rad/s). Richtig ist der relative Frame: die Lage des
-	// Charakters IM Koerper festhalten und mit dessen neuem Transform wieder
-	// aufloesen. Damit stimmt die Bahn exakt, auch bei Drehung.
+	// 2. Riding moving platforms (§8.1 relative frame). NOT by v*dt: on a TURNING
+	// platform the tangential velocity is only the momentary direction, and going
+	// straight on drifts outwards each tick (measured: 2.51 -> 2.58 m radius in 4 s
+	// on a carousel at 1 rad/s). Instead keep the character's place IN the body
+	// and resolve it with the body's new transform; the path is exact then.
 	Vec3 displacement = mLinearVelocity * inDeltaTime;
 	if (mGroundState == EGroundState::OnGround && mHasGroundTransform && mSystem != nullptr)
 	{
@@ -386,8 +398,8 @@ void CharacterVirtual::Update(float inDeltaTime, const Vec3 &inGravity)
 			RVec3 carried = now * local;
 			displacement += ToVec3(carried - mPosition);
 
-			// Eigendrehung: nur die Komponente um die Up-Achse uebernehmen —
-			// eine kippende Plattform darf den Charakter nicht umlegen.
+			// Own rotation: take only the part about the up axis, a tipping platform must
+			// not lay the character down.
 			if (mSettings.mFollowPlatformRotation)
 			{
 				Quat delta = now.GetQuaternion() * mGroundTransform.GetQuaternion().Conjugated();
@@ -398,23 +410,23 @@ void CharacterVirtual::Update(float inDeltaTime, const Vec3 &inGravity)
 		}
 	}
 
-	// 3. Aus Durchdringungen heraus (kann durch fremde Bewegung entstanden sein)
+	// 3. Get out of penetrations (other bodies' movement can cause them).
 	ResolvePenetration();
 
-	// 4. Bewegen und gleiten
+	// 4. Move and slide.
 	MoveAndSlide(displacement, inDeltaTime);
 
-	// 5. Noch einmal aus Durchdringungen heraus. Der Sweep kennt nur Koerper der
-	//    Welt — andere CHARAKTERE sind keine Koerper und tauchen erst hier auf.
+	// 5. Depenetrate again: the sweep knows only bodies of the world, other
+	// CHARACTERS are no bodies and only show up here.
 	ResolvePenetration();
 
-	// 6. Bodenzustand neu bestimmen, ggf. am Boden kleben
+	// 6. Find the ground state again, snap to the floor if due.
 	UpdateGroundState(inDeltaTime);
 
-	// 7. Dynamische Körper anschieben
+	// 7. Push dynamic bodies.
 	PushBodies(inDeltaTime);
 
-	// Transform des Bodenkoerpers fuer den naechsten Tick sichern (relativer Frame).
+	// Keep the ground body's transform for the next tick (relative frame).
 	mHasGroundTransform = false;
 	if (mGroundState == EGroundState::OnGround && mSystem != nullptr)
 	{
@@ -426,14 +438,19 @@ void CharacterVirtual::Update(float inDeltaTime, const Vec3 &inGravity)
 		}
 	}
 
-	// 8. Geschwindigkeit an die Realität anpassen: Was durch Gleiten und
-	// Depenetration verhindert wurde, darf nicht in der Geschwindigkeit
-	// stehenbleiben — sonst „klebt" der Charakter an Wänden.
+	// 8. Match velocity to reality: what sliding and depenetration prevented must
+	// not stay in the velocity, else the character sticks to walls.
 	for (const CharacterContact &c : mContacts)
 	{
 		if (c.mDistance > mSettings.mCharacterPadding) continue;
 		float into = mLinearVelocity.Dot(-c.mNormal);
-		if (into > 0.0f) mLinearVelocity += c.mNormal * into;
+		if (into <= 0.0f) continue;
+		const float rising = Max(mLinearVelocity.Dot(mUp), 0.0f);
+		mLinearVelocity += c.mNormal * into;
+		// Deflecting off a face too steep to walk on must not add height, or
+		// walking against it climbs it (same rule as in MoveAndSlide).
+		const float gained = mLinearVelocity.Dot(mUp) - rising;
+		if (c.mOnSteepFace && gained > 0.0f) mLinearVelocity -= mUp * gained;
 	}
 }
 

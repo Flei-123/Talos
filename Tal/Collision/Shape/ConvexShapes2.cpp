@@ -4,7 +4,7 @@
 
 namespace Talos {
 
-// Generischer Ray Cast fuer konvexe Shapes ohne analytischen Sonderfall (§9.1 TaperedCapsule)
+// Ray cast for convex shapes without an analytic special case (tapered capsule)
 static bool CastRayGenericConvex(const ConvexShape &inShape, const RayCast &inRay, float &ioFraction)
 {
 	ConvexShapeSupport support(inShape, Vec3::sOne(), true);
@@ -17,6 +17,8 @@ static bool CastRayGenericConvex(const ConvexShape &inShape, const RayCast &inRa
 }
 
 // ---------------------------------------------------------------- Capsule
+// Height difference of the two side ends up to which both still count as support.
+static const float cCapsuleFaceSlop = 0.02f;   // metres
 void CapsuleShape::GetSupportingFace(const Vec3 &inDirection, const Vec3 &inScale, SupportingFace &outFace) const
 {
 	outFace.Clear();
@@ -24,8 +26,12 @@ void CapsuleShape::GetSupportingFace(const Vec3 &inDirection, const Vec3 &inScal
 	float sy = Abs(inScale.y);
 	Vec3 d = inDirection * inScale;
 	Vec3 radial(d.x, 0.0f, d.z);
-	// Nur wenn die Richtung ueberwiegend radial ist, ist die Stuetzflaeche eine Kante
-	if (radial.Length() > Abs(d.y) * 0.02f)
+	// The side line is the supporting face only while the direction is nearly
+	// perpendicular to the axis, i.e. both of its ends support equally well. On a
+	// tilted floor one cap supports alone; handing out the whole side there put
+	// the contact at the cap centre and let the capsule sink by its radius.
+	const float length = d.Length();
+	if (length > 0.0f && Abs(d.y) * 2.0f * mHalfHeight * sy <= cCapsuleFaceSlop * length)
 	{
 		Vec3 n = radial.NormalizedOr(Vec3::sAxisX());
 		outFace.Add(Vec3(n.x * mRadius * sxz, mHalfHeight * sy, n.z * mRadius * sxz));
@@ -55,7 +61,7 @@ bool CapsuleShape::IsValidScale(const Vec3 &inScale) const
 {
 	if (!Shape::IsValidScale(inScale)) return false;
 	Vec3 a = inScale.Abs3();
-	return Abs(a.x - a.z) <= 1.0e-5f * a.x;   // nur uniforme XZ-Skalierung
+	return Abs(a.x - a.z) <= 1.0e-5f * a.x;   // only uniform XZ scaling
 }
 Vec3 CapsuleShape::MakeScaleValid(const Vec3 &inScale) const
 {
@@ -64,12 +70,12 @@ Vec3 CapsuleShape::MakeScaleValid(const Vec3 &inScale) const
 }
 bool CapsuleShape::CastRay(const RayCast &inRay, const SubShapeIDCreator &inCreator, RayCastResult &ioHit) const
 {
-	// Ray vs Kapsel = Ray vs unendlicher Zylinder (geklemmt) + zwei Kugeln
+	// ray vs capsule = ray vs infinite cylinder (clamped) + two spheres
 	const Vec3 &o = inRay.mOrigin, &d = inRay.mDirection;
 	float best = ioHit.mFraction;
 	bool hit = false;
 
-	// Mantel
+	// side
 	float a = d.x * d.x + d.z * d.z;
 	if (a > 1.0e-20f)
 	{
@@ -88,7 +94,7 @@ bool CapsuleShape::CastRay(const RayCast &inRay, const SubShapeIDCreator &inCrea
 			}
 		}
 	}
-	// Endkugeln
+	// end spheres
 	for (int s = -1; s <= 1; s += 2)
 	{
 		Vec3 center(0.0f, (float)s * mHalfHeight, 0.0f);
@@ -238,7 +244,7 @@ void TaperedCapsuleShape::CollidePoint(const Vec3 &inPoint, const SubShapeIDCrea
 	bool inside = (inPoint - mTopCenter).Length() <= mTopRadius || (inPoint - mBottomCenter).Length() <= mBottomRadius;
 	if (!inside)
 	{
-		// Kegelstumpf zwischen den Kugeln
+		// cone frustum between the spheres
 		float t = Clamp((inPoint.y + mHalfHeight) / (2.0f * mHalfHeight), 0.0f, 1.0f);
 		float r = mBottomRadius + (mTopRadius - mBottomRadius) * t;
 		if (inPoint.y >= -mHalfHeight && inPoint.y <= mHalfHeight)

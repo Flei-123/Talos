@@ -64,6 +64,9 @@ struct CharacterContact
 	Vec3   mSurfaceVelocity = Vec3::sZero();
 	float  mDistance = 0.0f;
 	bool   mIsWalkable = false;
+	// The touched surface itself (not just the contact at an edge of it) rises
+	// steeper than walkable: it may block the character but never lift it.
+	bool   mOnSteepFace = false;
 };
 
 class CharacterVirtual : public RefTarget
