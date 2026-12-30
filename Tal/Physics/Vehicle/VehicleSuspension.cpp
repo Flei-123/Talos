@@ -7,6 +7,9 @@ namespace Talos {
 
 namespace {
 
+constexpr float cStopShare = 0.25f;       // of the spring's way, its last part, is a rubber stop
+constexpr float cStopStiffness = 10.0f;   // times the spring
+
 // Wheels stand on what the chassis could collide with: not on itself, not on triggers.
 class WheelGroundFilter final : public BodyFilter
 {
@@ -96,7 +99,10 @@ void VehicleConstraint::ApplySpring(Wheel &ioWheel)
 
 	Vec3 point_velocity = mp->mLinearVelocity + mp->mAngularVelocity.Cross(r);
 	float compression = s.mSuspensionMaxLength - ioWheel.mSuspensionLength;
-	float force = k * compression - damping * point_velocity.Dot(ioWheel.mContactNormal);
+	// Rubber at the end of the way: a hard landing or the foot of a loop is carried
+	// by the wheels and not by the belly of the car.
+	float into_stop = Max(0.0f, compression - (1.0f - cStopShare) * (s.mSuspensionMaxLength - s.mSuspensionMinLength));
+	float force = k * (compression + cStopStiffness * into_stop) - damping * point_velocity.Dot(ioWheel.mContactNormal);
 	// A spring only pushes, and bottoming out must not turn into a catapult.
 	force = Clamp(force, 0.0f, k * (s.mSuspensionMaxLength - s.mSuspensionMinLength) * 4.0f);
 	ioWheel.mSuspensionForce = force;

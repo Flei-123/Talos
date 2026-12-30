@@ -23,7 +23,7 @@ system.Update(1.0f / 60.0f, 1, &temp, &jobs);
 
 | Schicht | Umsetzung |
 |---|---|
-| **Aufhängung** | **ShapeCast** statt Raycast (§8.5) — ein Raycast fällt in jede Bordsteinkante. Feder-Dämpfer mit `k = m·ω²`, `c = 2ζ√(km)` |
+| **Aufhängung** | **ShapeCast** statt Raycast (§8.5) — ein Raycast fällt in jede Bordsteinkante. Feder-Dämpfer mit `k = m·ω²`, `c = 2ζ√(km)`; das letzte Viertel des Federwegs ist ein zehnmal härterer Gummianschlag |
 | **Reifen** | Längs- und Querkraft als **Constraints im selben Solver** mit akkumuliertem, begrenztem Impuls |
 | **Reibkreis** | längs und quer teilen sich eine Haftgrenze — wer voll bremst, kann nicht mehr lenken |
 | **Helfer** | `SetAssists` / `tal_vehicle_set_assists`: ABS und Antischlupf je Rad im Reifen-Solver; Bremsweg mit der Haft- statt der Gleitreibung, und das Auto lenkt dabei weiter |

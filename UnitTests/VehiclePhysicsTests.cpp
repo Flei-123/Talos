@@ -3,6 +3,7 @@
 #include "TestFramework.h"
 #include "../TalC/talos.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -195,6 +196,21 @@ TEST_CASE("Vehicle physics", "rests on its springs, independent of the solver it
 		car.Drive(300, 1.0f, 0, 0);
 		CHECK_MSG(car.Speed() > 15.0f, "full throttle for five seconds must reach road speed");
 	}
+}
+
+TEST_CASE("Vehicle physics", "a hard landing is carried by the wheels, not by the belly")
+{
+	Car car;
+	const float half_height = 0.3f;
+	tal_body_set_linear_velocity(car.scene.world, car.chassis, tal_vec3{ 0, -8.0f, 15.0f });
+	float lowest = 1.0f;
+	for (int i = 0; i < 60; ++i)
+	{
+		car.Drive(1, 0, 0, 0);
+		lowest = std::min(lowest, tal_body_get_position(car.scene.world, car.chassis).y - half_height);
+	}
+	CHECK(lowest > 0.3f);       // springs alone let it down to 0.25
+	CHECK(car.Speed() > 14.0f);
 }
 
 TEST_CASE("Vehicle physics", "coasts down by rolling resistance")
