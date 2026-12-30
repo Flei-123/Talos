@@ -56,6 +56,8 @@ public:
 
 	void SetInput(const VehicleInput &inInput) { mInput = inInput; }
 	const VehicleInput &GetInput() const { return mInput; }
+	void SetAssists(const VehicleAssists &inAssists) { mAssists = inAssists; }
+	const VehicleAssists &GetAssists() const { return mAssists; }
 
 	const Wheel &GetWheel(uint inIndex) const { return mWheels[inIndex]; }
 	uint  GetNumWheels() const { return (uint)mWheels.size(); }
@@ -90,12 +92,14 @@ private:
 	void ApplyAntiRollBars();
 	void ApplySpring(Wheel &ioWheel);
 	bool SolveTyre(Wheel &ioWheel);
+	bool IsAssisted(const Wheel &inWheel) const;
 	float GearRatio() const;
 
 	Body *mBody;
 	VehicleSettings mSettings;
 	std::vector<Wheel> mWheels;
 	VehicleInput mInput;
+	VehicleAssists mAssists;
 
 	float mEngineRPM = 1000.0f;
 	float mEngineAngularVelocity = 0.0f;

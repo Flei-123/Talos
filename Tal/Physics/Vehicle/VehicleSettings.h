@@ -85,4 +85,11 @@ struct VehicleInput
 	float mHandBrake = 0.0f;                  // 0 .. 1
 };
 
+// What the car does for its driver, wheel by wheel. Settings, not state: they are not saved.
+struct VehicleAssists
+{
+	bool mAntiLock = false;                   // the foot brake never locks a wheel that has grip
+	bool mTraction = false;                   // the engine never spins one
+};
+
 } // namespace Talos

@@ -236,6 +236,47 @@ TEST_CASE("Vehicle physics", "full braking takes the steering away")
 	CHECK(braked_turn < 0.3f * free_turn);
 }
 
+TEST_CASE("Vehicle physics", "antilock stops with the peak friction and leaves the steering")
+{
+	const float speed = 20.0f;
+	for (float grip : { 1.0f, 0.3f })
+	{
+		Car locked, helped;
+		tal_vehicle_set_assists(helped.vehicle, 1, 0);
+		float metres[2];
+		Car *cars[2] = { &locked, &helped };
+		for (int i = 0; i < 2; ++i)
+		{
+			cars[i]->Launch(speed);
+			metres[i] = cars[i]->Brake(grip);
+		}
+		tal_wheel_settings wheel;
+		tal_wheel_settings_init(&wheel);
+		CHECK_NEAR(metres[1] / metres[0], wheel.slide_friction / wheel.peak_friction, 0.07f);
+	}
+	Car locked, helped;
+	tal_vehicle_set_assists(helped.vehicle, 1, 0);
+	for (Car *car : { &locked, &helped }) car->Launch(speed);
+	float locked_turn = locked.TurnRate(1.0f), helped_turn = helped.TurnRate(1.0f);
+	CHECK(helped_turn > 3.0f * locked_turn);
+}
+
+TEST_CASE("Vehicle physics", "traction control starts faster on ice and spins no wheel")
+{
+	Car plain, helped;
+	tal_vehicle_set_assists(helped.vehicle, 0, 1);
+	for (Car *car : { &plain, &helped })
+	{
+		tal_body_set_tire_grip(car->scene.world, car->ground, 0.12f);
+		car->Drive(120, 1.0f, 0, 0);
+	}
+	tal_wheel_state wheel;
+	tal_vehicle_get_wheel(helped.vehicle, 2, &wheel);
+	CHECK(helped.Speed() > plain.Speed());
+	CHECK(wheel.sliding == 0);
+	CHECK(std::fabs(wheel.slip) < 0.3f);
+}
+
 TEST_CASE("Vehicle physics", "the same inputs give the same state, also after a restore")
 {
 	Car a, b;

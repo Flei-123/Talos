@@ -172,6 +172,15 @@ void tal_vehicle_set_input(tal_vehicle *in_vehicle, const tal_vehicle_input *in_
 	Unwrap(in_vehicle)->SetInput(input);
 }
 
+void tal_vehicle_set_assists(tal_vehicle *in_vehicle, int in_antilock, int in_traction)
+{
+	if (in_vehicle == nullptr) return;
+	VehicleAssists assists;
+	assists.mAntiLock = in_antilock != 0;
+	assists.mTraction = in_traction != 0;
+	Unwrap(in_vehicle)->SetAssists(assists);
+}
+
 void tal_vehicle_get_state(const tal_vehicle *in_vehicle, tal_vehicle_state *out_state)
 {
 	if (out_state == nullptr) return;

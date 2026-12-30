@@ -525,6 +525,8 @@ void tal_vehicle_settings_init(tal_vehicle_settings *out_settings);
 tal_vehicle *tal_vehicle_create(tal_world *in_world, tal_body_id in_chassis, const tal_vehicle_settings *in_settings);
 void tal_vehicle_destroy(tal_world *in_world, tal_vehicle *in_vehicle);
 void tal_vehicle_set_input(tal_vehicle *in_vehicle, const tal_vehicle_input *in_input);
+/* Off by default. antilock: the foot brake never locks a wheel that has grip; traction: the engine never spins one. */
+void tal_vehicle_set_assists(tal_vehicle *in_vehicle, int in_antilock, int in_traction);
 void tal_vehicle_get_state(const tal_vehicle *in_vehicle, tal_vehicle_state *out_state);
 int  tal_vehicle_get_wheel(const tal_vehicle *in_vehicle, uint32_t in_wheel, tal_wheel_state *out_state);
 

@@ -4,6 +4,9 @@
 
 namespace Talos {
 
+// Of its grip, what an assisted wheel gives to a curve before it brakes or pulls less.
+static constexpr float cAssistedSideShare = 0.85f;
+
 void VehicleConstraint::BeginSubstep()
 {
 	if (mBody == nullptr || mBody->GetMotionProperties() == nullptr) return;
@@ -21,6 +24,13 @@ void VehicleConstraint::BeginSubstep()
 		float stop = w.mBrakeTorque * mSubStepTime / Max(0.01f, w.mSettings.mInertia);
 		w.mAngularVelocity -= Clamp(w.mAngularVelocity, -stop, stop);
 	}
+}
+
+// The handbrake is there to lock its wheels, no assist works against it.
+bool VehicleConstraint::IsAssisted(const Wheel &inWheel) const
+{
+	if (mInput.mHandBrake > 0.0f && inWheel.mSettings.mMaxHandBrakeTorque > 0.0f) return false;
+	return inWheel.mBrakeTorque > 0.0f ? mAssists.mAntiLock : mAssists.mTraction && inWheel.mDriveTorque != 0.0f;
 }
 
 bool VehicleConstraint::SolveTyre(Wheel &ioWheel)
@@ -60,7 +70,21 @@ bool VehicleConstraint::SolveTyre(Wheel &ioWheel)
 	float side_total = ioWheel.mLateralImpulse - point_velocity.Dot(side) / inv_mass_side;
 	float length = Sqrt(forward_total * forward_total + side_total * side_total);
 	float budget = ioWheel.mSurfaceGrip * ioWheel.mSuspensionForce * mSubStepTime;
-	if (length > s.mPeakFriction * budget && length > 0.0f)
+	float hold = s.mPeakFriction * budget;
+	bool past_grip = length > hold && length > 0.0f;
+	bool kept_rolling = past_grip && IsAssisted(ioWheel);
+	if (kept_rolling)
+	{
+		// The curve takes what it needs, up to its share; the rest goes along the wheel.
+		if (Abs(side_total) > hold)
+		{
+			ioWheel.mSliding = true;
+			hold = s.mSlideFriction * budget;
+		}
+		side_total = Clamp(side_total, -cAssistedSideShare * hold, cAssistedSideShare * hold);
+		forward_total = std::copysign(Sqrt(hold * hold - side_total * side_total), forward_total);
+	}
+	else if (past_grip)
 	{
 		ioWheel.mSliding = true;
 		// A sliding tyre pushes against its slip velocity. Merely shortening the
@@ -78,7 +102,15 @@ bool VehicleConstraint::SolveTyre(Wheel &ioWheel)
 	float side_delta = side_total - ioWheel.mLateralImpulse;
 	ioWheel.mLongitudinalImpulse = forward_total;
 	ioWheel.mLateralImpulse = side_total;
-	if (ioWheel.mSliding)
+	if (kept_rolling)
+	{
+		// The brake that lets the wheel roll on at the speed of the ground. Against
+		// the engine that takes more than the pedal asks for.
+		float rolling = (v_forward + inv_mass_forward * forward_delta) / s.mRadius;
+		float most = Max(brake_limit, ioWheel.mBrakeTorque > 0.0f ? 0.0f : s.mMaxBrakeTorque * mSubStepTime);
+		brake = Clamp(ioWheel.mBrakeImpulse + forward_delta * s.mRadius + (rolling - spin) * inertia, -most, most);
+	}
+	else if (ioWheel.mSliding)
 		brake = Clamp(ioWheel.mBrakeImpulse + forward_delta * s.mRadius - spin * inertia, -brake_limit, brake_limit);
 
 	ioWheel.mAngularVelocity += (brake - ioWheel.mBrakeImpulse - forward_delta * s.mRadius) / inertia;
